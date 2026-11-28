@@ -2,6 +2,7 @@ import { calendarDate } from './calendar-date.ts';
 import { choiceControl, compactControl, rememberSort } from './view-select.ts';
 import { dropMembership } from './upcoming-preference.ts';
 import { watchEditRunner } from './notices.ts';
+import { listSearch } from './list-search.ts';
 import { poster } from './poster.ts';
 import { compareTitles, readOverview, watchlistNextEpisode, watchlistSections, watchlistUpcomingDate, type OverviewShow } from './record-overview.ts';
 import type { Screen, ScreenContext } from './screen-context.ts';
@@ -57,7 +58,21 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     preference.choose(value);
     ctx.saveView({moreSort:value});
   });
-  header.append(heading,density.button);
+  const search = listSearch(doc,ctx,(show,list,current) => edits.run(String(show.show_id),async () => {
+    if (!current()) return;
+    const returning = data?.shows.find(row => row.id === show.show_id)?.progress.returningSeason;
+    await ctx.watch.setMembership(show,list,true,current,!!returning);
+    if (current()) await ctx.run(refresh);
+  }));
+  const roleChanged = () => {
+    if (ctx.service.store.role !== 'writer') search.update(undefined,new Map(),false);
+  };
+  search.field.disabled = true;
+  ctx.service.store.addEventListener('rolechange',roleChanged);
+  const tools = doc.createElement('div');
+  tools.className = 'list-tools';
+  tools.append(search.root,density.button);
+  header.append(heading,tools);
   lead.textContent = 'Loading…';
   moreLead.textContent = 'Loading…';
   control.root.hidden = true;
@@ -148,19 +163,25 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
           row.detail.textContent = 'Schedule unavailable';
         } else {
           const date = watchlistUpcomingDate(show, overview.today);
-          if (date) {
+          const returning = show.progress.returningSeason;
+          if (returning) {
+            const seasonLabel = returning.episode ? 'S' + returning.season + ' E' + returning.episode : 'Season ' + returning.season;
+            row.detail.textContent = (returning.nativeNumbering ? 'TMDB ' : '') + seasonLabel + (date ? '' : ' · No date announced');
+          } else if (date) {
             row.detail.textContent = next?.airDate === date ? nextLabel :
               metadata.firstAirDate === date ? 'Series premiere' : 'Next episode';
+          } else {
+            row.detail.textContent = next && !next.airDate ? nextLabel + ' · No date announced' : 'No date announced';
+          }
+          if (date) {
             const time = doc.createElement('time');
             time.className = 'watch-row-end';
             time.dateTime = date;
             time.textContent = calendarDate(date);
             row.link.append(time);
-          } else {
-            row.detail.textContent = next && !next.airDate ? nextLabel + ' · No date announced' : 'No date announced';
           }
         }
-        row.item.append(removeButton(show));
+        row.item.append(removeButton(show,false,!!show.progress.returningSeason));
         list.append(row.item);
       }
       section.append(label, list);
@@ -171,7 +192,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     results.replaceChildren(sections);
   }
 
-  function removeButton(show: Pick<OverviewShow,'id'|'title'>, drop = false) {
+  function removeButton(show: Pick<OverviewShow,'id'|'title'>, drop = false, returningSeason = false) {
     const remove = doc.createElement('button');
     remove.type = 'button';
     remove.className = 'list-remove';
@@ -192,7 +213,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
         remove.setAttribute('aria-busy','true');
         try {
           const changed = drop ? await ctx.watch.setDropped(personal,true,current) :
-            await ctx.watch.setMembership(personal,'Watchlist',false);
+            await ctx.watch.setMembership(personal,'Watchlist',false,current,returningSeason);
           if (changed) await ctx.run(refresh);
         } finally { pendingEdits.delete(show.id); remove.removeAttribute('aria-busy'); }
       });
@@ -238,7 +259,17 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     const href = focusedList.contains(active) ? active?.closest('a')?.getAttribute('href') : null;
     const removed = active?.dataset.moreDrop ?? active?.dataset.watchlistRemove;
     const rowIndex = removed === undefined ? -1 : Array.from(focusedList.querySelectorAll('.list-remove')).indexOf(active!);
-    if (!sortOnly) watchlistRows(overview);
+    if (!sortOnly) {
+      const states = new Map<number,string>();
+      for (const show of overview.shows) {
+        if (show.lists.some(name => dropMembership(name) === 'dropped')) states.set(show.id,'Dropped');
+        else if (show.progress.upcoming) states.set(show.id,'Added');
+        else if (show.progress.recordedEpisodes && !show.progress.returningSeason)
+          states.set(show.id,show.progress.complete ? 'Watched' : 'Started');
+      }
+      search.update('Watchlist',states,ctx.service.store.role === 'writer');
+      watchlistRows(overview);
+    }
     moreRows(overview,sortOnly);
     if (!sortOnly) {
       const omitted = { unfetched: [] as number[], missing: [] as number[] };
@@ -267,7 +298,8 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     const current = ++generation;
     work?.abort();
     const controller = work = new AbortController();
-    const members = await ctx.service.store.watchlistMembers(controller.signal).catch(error=>{
+    const returning = data?.shows.filter(show => show.progress.upcoming && show.progress.returningSeason);
+    const members = await ctx.service.store.watchlistMembers(controller.signal,returning).catch(error=>{
       if (!controller.signal.aborted) throw error;
     });
     if (!members || current !== generation) return;
@@ -291,6 +323,9 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     dispose() {
       disposed = true; generation++; work?.abort(); preference.dispose();
       density.dispose();
+      search.dispose();
+      edits.retire();
+      ctx.service.store.removeEventListener('rolechange',roleChanged);
     },
   };
 }

@@ -19,7 +19,7 @@ export function listSearch(doc: Document, ctx: ScreenContext,
   const field = root.querySelector('input')!;
   const menu = root.querySelector<HTMLElement>('.list-search-menu')!;
   const results = root.querySelector('ul')!, status = root.querySelector('p')!;
-  let list: string | undefined, members: ReadonlySet<number> = new Set();
+  let list: string | undefined, resultStates: ReadonlyMap<number,string> = new Map();
   let context = 0, request = 0, record = ctx.watch.recordGeneration;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saved: Promise<(Match & {term:string})[]> | undefined;
@@ -29,9 +29,11 @@ export function listSearch(doc: Document, ctx: ScreenContext,
   let matches: Match[] = [], note = '', rendered = '';
   let more = false;
   let composing = false;
+  let pressingResult = false;
 
   function close() {
     request++;
+    pressingResult = false;
     clearTimeout(timer);
     menu.hidden = true;
     field.setAttribute('aria-expanded','false');
@@ -47,7 +49,7 @@ export function listSearch(doc: Document, ctx: ScreenContext,
       record === ctx.watch.recordGeneration;
     const message = matches.length ? (more ? 'Type more to narrow the results.' : '') : note;
     const display = JSON.stringify([destination,message,matches.map(row =>
-      [row.show_id,row.show,row.year,members.has(row.show_id),adding.has(row.show_id)])]);
+      [row.show_id,row.show,row.year,resultStates.get(row.show_id),adding.has(row.show_id)])]);
     if (rendered === display) return;
     rendered = display;
     const activeId = results.contains(doc.activeElement) ? (doc.activeElement as HTMLElement).dataset.show : undefined;
@@ -63,12 +65,13 @@ export function listSearch(doc: Document, ctx: ScreenContext,
       }
       button.type = 'button';
       button.dataset.show = String(match.show_id);
-      const included = members.has(match.show_id), busy = adding.has(match.show_id);
-      button.textContent = included ? 'Added' : busy ? 'Adding…' : 'Add';
-      button.setAttribute('aria-label',(included ? 'Added ' : 'Add ') + match.show + ' to ' + destination);
-      button.disabled = included || busy;
+      const state = resultStates.get(match.show_id), busy = adding.has(match.show_id);
+      button.textContent = state ?? (busy ? 'Adding…' : 'Add');
+      button.setAttribute('aria-label',state && state !== 'Added' ? match.show + ', ' + state :
+        (state === 'Added' ? 'Added ' : 'Add ') + match.show + ' to ' + destination);
+      button.disabled = !!state || busy;
       button.onclick = async () => {
-        if (!current() || members.has(match.show_id) || adding.has(match.show_id)) return;
+        if (!current() || resultStates.has(match.show_id) || adding.has(match.show_id)) return;
         if (doc.activeElement === button) field.focus({preventScroll:true});
         adding.add(match.show_id);
         draw();
@@ -168,10 +171,18 @@ export function listSearch(doc: Document, ctx: ScreenContext,
     (next ?? field).focus();
   };
   root.addEventListener('focusout',event => {
-    if (event.relatedTarget && !root.contains(event.relatedTarget as Node)) close();
+    if (!pressingResult && event.relatedTarget && !root.contains(event.relatedTarget as Node)) close();
   });
-  doc.addEventListener('pointerdown',event => { if (!menu.hidden && !root.contains(event.target as Node)) close(); },
-    {capture:true,signal:events.signal});
+  const capture = {capture:true,signal:events.signal};
+  doc.addEventListener('pointerdown',event => {
+    // Touch WebKit can focus the page between pressing a result and its click.
+    pressingResult = !menu.hidden && results.contains(event.target as Node);
+    if (!menu.hidden && !root.contains(event.target as Node)) close();
+  },capture);
+  const releaseResult = () => { pressingResult = false; };
+  doc.addEventListener('click',releaseResult,capture);
+  doc.addEventListener('pointercancel',releaseResult,capture);
+  doc.addEventListener('keydown',releaseResult,capture);
   ctx.service.store.addEventListener('recordchange',event => {
     const change = (event as CustomEvent<RecordChange>).detail;
     if (change && !change.tables.some(table => table !== 'settings')) return;
@@ -182,8 +193,8 @@ export function listSearch(doc: Document, ctx: ScreenContext,
   function reset() {
     context++; close(); field.value = ''; saved = undefined; adding.clear();
   }
-  return { root,field, reset, update(name: string | undefined, ids: ReadonlySet<number>, writable: boolean) {
+  return { root,field, reset, update(name: string | undefined, states: ReadonlyMap<number,string>, writable: boolean) {
     if (name !== list || ctx.watch.recordGeneration !== record || field.disabled !== !writable) reset();
-    list = name; record = ctx.watch.recordGeneration; members = ids; field.disabled = !writable; draw();
+    list = name; record = ctx.watch.recordGeneration; resultStates = states; field.disabled = !writable; draw();
   }, dispose() { reset(); events.abort(); } };
 }

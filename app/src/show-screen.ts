@@ -481,10 +481,10 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
     }
     function changeWatchlist(member: boolean) {
       void act('watchlist',async () => {
-        if (await ctx.watch.setMembership(personalShow, 'Watchlist', member)) await ctx.run(draw);
+        if (await ctx.watch.setMembership(personalShow, 'Watchlist', member,undefined,!!figures.returningSeason)) await ctx.run(draw);
       });
     }
-    if (known && !dropped && !tables.watched.length && !figures.upcoming) {
+    if (known && !dropped && (!tables.watched.length || figures.returningSeason) && !figures.upcoming) {
       const watchlist = el('button', 'show-watchlist', 'Add to Watchlist');
       watchlist.type = 'button';
       watchlist.disabled = !writable;

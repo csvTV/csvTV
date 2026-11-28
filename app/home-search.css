@@ -16,8 +16,7 @@
 .tv-section-head h2, .home-screen .setup-card h2 { margin: 0; font-size: 20px; line-height: 1.25; font-weight: 650; letter-spacing: -.025em; }
 .tv-section-head > span, .rail-count, .result-counts, .tv-note, .tv-empty { color: var(--secondary); }
 .tv-section-head > span, .rail-count { font-size: 13px; }
-.tv-section-head h2 a { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; text-decoration: none; }
-.tv-section-head h2 a:hover { text-decoration: underline; }
+.tv-section-head h2 a { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; text-decoration: var(--link-underline, none); }
 .tv-section-head h2 a span { color: var(--secondary); }
 .home-screen .setup-card { margin-top: 18px; }
 .home-screen .setup-card .actions { justify-content: flex-start; margin-top: 12px; }
@@ -66,7 +65,7 @@
 .result-link .tv-poster { position: absolute; left: 0; top: 13px; width: 60px; }
 .result-link > span:last-child { overflow-wrap: anywhere; }
 .result-link strong { display: block; font-size: 16px; font-weight: 620; line-height: 1.35; }
-.result-link:hover strong, .poster-rail a:hover strong { text-decoration: underline; }
+.result-link strong, .poster-rail a strong { text-decoration: var(--link-underline, none); }
 .result-counts { display: block; min-height: 1lh; margin-top: 3px; font-size: 13px; }
 .critic-marks {
   --score-red: #f5452a;

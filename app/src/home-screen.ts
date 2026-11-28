@@ -1,4 +1,4 @@
-import { dropMembership } from './upcoming-preference.ts';
+import { dropMembership, retainedSeasonReturns } from './upcoming-preference.ts';
 import { createPosterRail, type RailItem } from './poster-rail.ts';
 import type { TmdbConfiguration } from './tmdb-data.ts';
 import { recentLimit } from './recent-history.ts';
@@ -75,6 +75,7 @@ export function mountHomeScreen(root: HTMLElement, ctx: ScreenContext): Screen {
   let recentData = new Map<number,RailItem>();
   let recentConfig: TmdbConfiguration | null = null;
   let watchlistItems: RailItem[] = [];
+  let previousReturns: RailItem[] = [];
   const counts = ['Shows','Seasons','Episodes','Plays'].map((label,i) => {
     const tile = doc.createElement('div'), term = doc.createElement('dt'), count = doc.createElement('dd');
     term.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + glyphs[i] + '"/></svg>';
@@ -127,13 +128,15 @@ export function mountHomeScreen(root: HTMLElement, ctx: ScreenContext): Screen {
     counts[2].textContent = watched.length.toLocaleString();
     counts[3].textContent = plays.toLocaleString();
     if (!watched.length) counts[1].textContent = '0';
-    root.querySelector('[data-watchlist-count]')!.textContent = members.length.toLocaleString() + (members.length === 1 ? ' show' : ' shows');
     const memberIds = new Set(members.map(row => row.show_id));
+    for (const item of retainedSeasonReturns(previousReturns,snapshot.tables.lists)) if (watchedIds.has(item.id)) memberIds.add(item.id);
+    const count = root.querySelector('[data-watchlist-count]')!;
+    count.textContent = memberIds.size.toLocaleString() + (memberIds.size === 1 ? ' show' : ' shows');
     const retained = watchlistItems.filter(item => memberIds.has(item.id));
-    if (!members.length || retained.length !== watchlistItems.length) {
+    if (!memberIds.size || retained.length !== watchlistItems.length) {
       const focused = watchlistHost.contains(doc.activeElement) ? doc.activeElement : null;
       watchlistItems = retained;
-      watchlistRail.update(retained,recentConfig,members.length ? 'Loading…' : 'Your Watchlist is empty.');
+      watchlistRail.update(retained,recentConfig,memberIds.size ? 'Loading…' : 'Your Watchlist is empty.');
       if (focused && !focused.isConnected) root.querySelector<HTMLElement>('#watchlist-heading a')?.focus({preventScroll:true});
     }
     renderRecent(recentIds.map(id => ({id,posterPath:recentData.get(id)?.posterPath ?? null,
@@ -165,6 +168,8 @@ export function mountHomeScreen(root: HTMLElement, ctx: ScreenContext): Screen {
     renderRecent([...recentData.values()]);
     const { upcoming, available } = watchlistSections(shows, today);
     watchlistItems = [...upcoming,...available].map(({id,title,posterPath}) => ({id,title,posterPath}));
+    previousReturns = upcoming.filter(show => show.progress.returningSeason);
+    count.textContent = watchlistItems.length.toLocaleString() + (watchlistItems.length === 1 ? ' show' : ' shows');
     watchlistRail.update(watchlistItems, config, 'Your Watchlist is empty.');
     moreRail.update(more, config, 'No shows with unwatched aired episodes.');
     actions.refresh();

@@ -196,7 +196,7 @@ export function mountListsScreen(root: HTMLElement, ctx: ScreenContext, initialN
     page.querySelector('section')!.hidden = name === undefined;
     menu.disabled = !writable;
     menu.setAttribute('aria-label','Manage ' + listLabel);
-    search.update(name,new Set(members.map(show => show.show_id)),writable);
+    search.update(name,new Map(members.map(show => [show.show_id,'Added'])),writable);
     const fragment = doc.createDocumentFragment();
     const cards = new Map<number,{item:HTMLLIElement; update:()=>void}>();
     const inOrder = () => [...members].sort((a,b) => compareShowOrder(a,b,sort,byTitle));
@@ -287,7 +287,7 @@ export function mountListsScreen(root: HTMLElement, ctx: ScreenContext, initialN
     }
   }
   function roleChanged() {
-    if (ctx.service.store.role !== 'writer') { closePopup?.(); search.update(undefined,new Set(),false); }
+    if (ctx.service.store.role !== 'writer') { closePopup?.(); search.update(undefined,new Map(),false); }
   }
   ctx.service.store.addEventListener('rolechange', roleChanged);
   return { ready: Promise.all([preference.read().then(refresh),density.read()]).then(() => {}), refresh, dispose() {

@@ -9,7 +9,7 @@ import {watchlistSections, watchlistUpcomingDate} from '../src/record-overview.t
 
 const today = "2026-11-18";
 
-test('Watchlist groups unstarted shows by schedule and excludes every show with a saved watch', () => {
+test('Watchlist groups unstarted shows by schedule and keeps already-aired watched shows out of Available', () => {
   function series(id,title,header,watched = [],list = 'Watchlist') {
     const metadata = header && {show_id:id,show:title,seasons:[],lastAired:null,nextAirDate:null,...header};
     const rows = watched.map(([season,episode]) => ({show_id:id,show:title,season,episode,episode_id:null,title:'Chapter',times_watched:1}));
@@ -54,6 +54,75 @@ const row = (season, n, count) => ({ show_id: 7, show: show.show, season, episod
   title: "Chapter " + n, episode_id: season * 100 + n, times_watched: count });
 const list = name => ({ list: name, show_id: 7, show: show.show });
 const progress = (rows, lists = [], info = show, date = today) => watchProgress(7, rows, lists, info, date);
+
+test('A caught-up series returns to Upcoming only for a confirmed later regular season', () => {
+  const completed = [row(1,1,4),row(1,2,1)];
+  const first = {season:1,episodeCount:2};
+  const later = {season:2,episodeCount:8};
+  const base = {...show, firstAirDate:'2025-09-01', status:'Returning Series', seasons:[first], nextEpisode:null, nextAirDate:null};
+  const premiere = '2026-11-21', next = {season:2,episode:1,airDate:premiere};
+  function queue(metadata, {rows = completed, memberships = [], day = today} = {}) {
+    const state = progress(rows,memberships.map(list),metadata,day);
+    const entry = {id:7,title:show.show,metadata,progress:state};
+    const {upcoming,available} = watchlistSections([entry],day);
+    return [upcoming.length ? 'upcoming' : null, available.length ? 'available' : null,
+      state.moreToWatch ? 'more' : null, upcoming.length ? watchlistUpcomingDate(entry,day) : null];
+  }
+  const none = [null,null,null,null], soon = ['upcoming',null,null,premiere], undated = ['upcoming',null,null,null];
+  const backlog = [null,null,'more',null];
+  const announced = {...base,nextEpisode:next};
+  assert.deepEqual(queue(announced),soon,'an old record may have no surviving Watchlist row');
+  assert.deepEqual(queue(announced,{rows:[...completed,row(8,2,1)]}),soon,'an orphan from old episode numbering cannot hide the announced season');
+  assert.deepEqual(queue(announced,{rows:[...completed,row(2,1,1)]}),none,'an early watch of the announced season does not put it back on Watchlist');
+  assert.deepEqual(queue(announced,{memberships:['Following upcoming']}),soon);
+  assert.deepEqual(queue(announced,{day:premiere}),backlog,'a premiere that aired today belongs only to More to watch');
+  assert.deepEqual(queue(announced,{rows:completed.slice(0,1)}),backlog,'unfinished prior episodes take precedence');
+  const seasonDate = {...base,seasons:[first,{...later,airDate:premiere}]};
+  assert.deepEqual(queue(seasonDate),soon,'TMDB may only date the season');
+  assert.deepEqual(queue(seasonDate,{day:premiere}),backlog,'the dated season premiere has aired today');
+  assert.deepEqual(queue({...base,seasons:[first,later]}),undated,'a listed later season can have no premiere date');
+  assert.deepEqual(queue({...base,seasons:[first,{...later,episodeCount:0,airDate:null}]}),undated,'a season can be announced before listing any episodes');
+  assert.deepEqual(queue({...base,status:'Canceled',seasons:[first,{...later,episodeCount:0}]}),none);
+  assert.deepEqual(queue({...base,nextEpisode:{...next,airDate:null}}),undated,'a next-season episode can have no date');
+  assert.deepEqual(queue(base),none,'returning status alone does not announce a season');
+  assert.deepEqual(queue({...base,nextEpisode:{...next,season:1,episode:3}}),none,'an upcoming episode of the existing season is not a new season');
+  assert.deepEqual(queue({...base,seasons:[first,{...later,season:0}],nextEpisode:{...next,season:0}}),none,'a special is not a regular season');
+  assert.deepEqual(queue(announced,{memberships:['Hidden from upcoming','Watchlist']}),none);
+  assert.deepEqual(queue(announced,{memberships:['Dropped','Following upcoming']}),none);
+  assert.deepEqual(queue(null),none,'missing metadata cannot prove a return');
+});
+
+test('An alternate season order keeps native premiere announcements and ignores earlier display-number collisions', () => {
+  const rows = [row(1,1,2),row(1,2,1)];
+  const original = structuredClone(rows);
+  const first = {season:1,episodeCount:2};
+  const empty = {season:2,episodeCount:0,airDate:null};
+  const base = {...show,seasons:[first],status:'Returning Series',nextEpisode:null,nextAirDate:null};
+  const orders = [
+    [{manualSeasonOrder:'1/2:1'}, {season:3}],
+    [{broadcastOrder:[
+      {number:1,sourceSeason:1,first:1,last:1}, {number:2,sourceSeason:1,first:2,last:2},
+    ]}, {season:2,nativeNumbering:true}],
+  ];
+  for (const [order, displayed] of orders) {
+    const listed = {...base,...order,seasons:[first,empty]};
+    const state = progress(rows,[],listed);
+    assert.deepEqual(state.returningSeason,{...displayed,episode:null,airDate:null});
+    assert.deepEqual([state.aired,state.watchedAired,state.completed,state.plays],[2,2,1,3n]);
+    assert.deepEqual(state.seasons.map(s => [s.season,s.completed]),[[1,2],[2,1],[3,null]]);
+    const early = [...rows,row(2,1,1)];
+    assert.equal(progress(early,[],listed).returningSeason,null,'an early watch of the new native season suppresses its reminder');
+    for (const airDate of [null,'2026-11-22']) {
+      const nextEpisode = {season:2,episode:1,airDate};
+      const nextOnly = {...base,...order,nextEpisode};
+      assert.deepEqual(progress(rows,[],nextOnly).returningSeason,{...nextEpisode,nativeNumbering:true},'use the native label until a season can be placed');
+      assert.equal(progress(early,[],nextOnly).returningSeason,null);
+      assert.deepEqual(progress(rows,[],{...listed,nextEpisode}).returningSeason,{...displayed,episode:1,airDate});
+    }
+    assert.equal(progress(rows,[],{...base,...order,nextEpisode:{season:1,episode:3,airDate:null}}).returningSeason,null);
+    assert.deepEqual(rows,original);
+  }
+});
 
 test("completion and rewatch use aired episodes; plays include future episodes and specials", () => {
   const rows = [row(0, 1, 9), row(1, 1, 3), row(1, 2, 2), row(1, 4, 5)];

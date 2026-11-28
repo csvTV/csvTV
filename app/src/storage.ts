@@ -8,6 +8,7 @@ import {largeWatchEdit,runManualWatchWrite} from './watch-edit-storage.ts';
 import {savedVisits,updateVisits,visitSealKey,visitStoreKey,type StoredVisits,type VisitValue} from './navigation-history.ts';
 import { canonicalListName, canonicalListRows, droppedList, emptyTables, isListDeclaration, rowKey, type ListRow, type SettingRow } from './model.ts';
 import { isWatchlist, orderedListNames, PersonalRecordError, visibleListRows } from './personal-record.ts';
+import { retainedSeasonReturns } from './upcoming-preference.ts';
 import { canceledKey, matchesDownloadBase, resetWatchLocalKeys, sameReceipt, sameResetObservation, statisticsCacheChanged, statisticsField, statisticsRevision, watchEditReceiptKey, watchResetGuard, type PriorWatchDownload, type WatchedResetAdoption } from './record-transaction.ts';
 import { checkTmdbReportChange } from './tmdb-report-change.ts';
 import { isSeasonOrderKey, seasonOrderKey, seasonOrderPrefix } from './season-order.ts';
@@ -1393,17 +1394,20 @@ export class DeviceStore extends EventTarget {
   }
 
   /** Paint saved Watchlist titles before looking up seasons and schedules. */
-  async watchlistMembers(signal?: AbortSignal): Promise<{id:number; title:string}[]> {
+  async watchlistMembers(signal?: AbortSignal, previousReturns: readonly {id:number;title:string}[] = []): Promise<{id:number; title:string}[]> {
     this.#compatible();
     signal?.throwIfAborted();
     const tx = this.#db.transaction(['lists','shows','ratings','watched']);
     const members = result<RecordTables['lists']>(tx.objectStore('lists').getAll()).then(lists => {
       signal?.throwIfAborted();
-      return Promise.all(visibleListRows(lists).filter(row => isWatchlist(row.list)).map(async row => {
-        const id = row.show_id;
+      const plans = new Map(visibleListRows(lists).filter(row => isWatchlist(row.list)).map(row => [row.show_id,row.show]));
+      const returns = new Map(retainedSeasonReturns(previousReturns,lists).map(show => [show.id,show.title]));
+      return Promise.all([...new Set([...plans.keys(),...returns.keys()])].map(async id => {
         const watched = await result(tx.objectStore('watched').getKey(IDBKeyRange.bound([id],[id,[]])));
-        if (watched !== undefined) return null;
-        if (row.show) return {id,title:row.show};
+        const candidates = watched === undefined ? plans : returns;
+        if (!candidates.has(id)) return null;
+        const title = candidates.get(id);
+        if (title) return {id,title};
         const [description,rating] = await Promise.all([
           result<RecordTables['shows'][number]|undefined>(tx.objectStore('shows').get(id)),
           result<RecordTables['ratings'][number]|undefined>(tx.objectStore('ratings').get(id)),

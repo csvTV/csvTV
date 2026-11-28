@@ -175,6 +175,7 @@ export function broadcastInfo(show: ShowInfo, ranges: readonly BroadcastSeason[]
       const through = source.estimatedAired ?? (!last || last.season < source.season ? 0 :
         last.season === source.season ? Math.min(last.episode,source.episodeCount) : source.episodeCount);
       return {season:range.number, episodeCount:range.last - range.first + 1, newerHeader:source.newerHeader,
+        airDate:range.first === 1 ? source.airDate : undefined, missing:source.missing,
         reusedPositions:source.reusedPositions?.filter(n => n >= range.first && n <= range.last).map(n => n - range.first + 1),
         estimatedAired:Math.max(0,Math.min(through,range.last) - range.first + 1),
         episodes:source.episodes === undefined ? undefined : episodes.get(range.number) ?? []};

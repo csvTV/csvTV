@@ -188,9 +188,9 @@ export class WatchActions {
     }
   }
 
-  setMembership(show: PersonalShow, list: string, member: boolean, current?: () => boolean): Promise<boolean> {
-    return this.#editPersonal(snapshot => setListMember(snapshot, show, list, member),
-      member && isWatchlist(list) ? [show.show_id] : undefined, current);
+  setMembership(show: PersonalShow, list: string, member: boolean, current?: () => boolean, returningSeason = false): Promise<boolean> {
+    return this.#editPersonal(snapshot => setListMember(snapshot, show, list, member,returningSeason),
+      (member || returningSeason) && isWatchlist(list) ? [show.show_id] : undefined, current);
   }
 
   setDropped(show: PersonalShow, dropped: boolean, current?: () => boolean): Promise<boolean> {

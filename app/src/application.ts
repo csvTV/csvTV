@@ -75,9 +75,18 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
   const options = { signal: listener.signal };
   // WebKit can keep :focus-visible on script-focused headings and buttons after a tap.
   // Track the actual input so the same device can switch straight back to keyboard navigation.
+  function resumeMouseHover(event: PointerEvent) {
+    // Scrolling a new row under a stationary mouse can generate pointerover.
+    if (event.pointerType !== 'mouse' || !(event.movementX || event.movementY)) return;
+    doc.documentElement.removeAttribute('data-touch-input');
+    doc.removeEventListener('pointermove',resumeMouseHover);
+  }
   doc.addEventListener('pointerdown', event => {
-    doc.documentElement.toggleAttribute('data-touch-input',event.pointerType === 'touch' || event.pointerType === 'pen');
+    const touch = event.pointerType === 'touch' || event.pointerType === 'pen';
+    doc.documentElement.toggleAttribute('data-touch-input',touch);
     doc.documentElement.toggleAttribute('data-mouse-input',event.pointerType === 'mouse');
+    if (touch) doc.addEventListener('pointermove',resumeMouseHover,{...options,passive:true});
+    else doc.removeEventListener('pointermove',resumeMouseHover);
   }, { ...options, capture:true });
   doc.addEventListener('keydown', event => {
     if (event.isComposing) return;
@@ -92,6 +101,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
     }
     doc.documentElement.removeAttribute('data-touch-input');
     doc.documentElement.removeAttribute('data-mouse-input');
+    doc.removeEventListener('pointermove',resumeMouseHover);
   }, { ...options, capture:true });
   const libraryHistory = createLibraryHistory(service.store,listener.signal);
   const statisticsHistory = createStatisticsHistory(service,listener.signal);

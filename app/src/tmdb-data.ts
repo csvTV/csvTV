@@ -64,7 +64,8 @@ export function withSeasonDetails(show: TmdbShow, lookup: (season: number, index
       if (!listed) next = null;
       else if (listed.airDate !== next.airDate) next = {...next,airDate:listed.airDate};
     }
-    return { ...season, episodes, newerHeader:headerWins, reusedPositions:detail?.reusedPositions };
+    return { ...season, episodes, newerHeader:headerWins, reusedPositions:detail?.reusedPositions,
+      ...(detail === null && !headerWins ? {missing:true as const} : {}) };
   });
   return { ...show, seasons, nextEpisode:next, nextAirDate:show.nextEpisode ? next?.airDate ?? null : show.nextAirDate };
 }
@@ -166,7 +167,7 @@ function show(value: unknown, expected: number): TmdbShow {
   const seasons = array(r.seasons).map(entry => {
     const s = object(entry);
     return { season: id(s.season_number, 0), episodeCount: id(s.episode_count, 0),
-      name: text(s.name ?? ''), posterPath: path(s.poster_path) };
+      ...(s.air_date == null ? {} : {airDate:date(s.air_date)}), name: text(s.name ?? ''), posterPath: path(s.poster_path) };
   });
   if (new Set(seasons.map(s => s.season)).size !== seasons.length) return invalid();
   const average = r.vote_average;

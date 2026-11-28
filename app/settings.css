@@ -49,6 +49,12 @@
 body { margin: 0; }
 button, input, textarea, a { font: inherit; }
 a { color: inherit; }
+/* Touch browsers can leave :hover on a link during a swipe. Only its title
+   uses this decoration, so episode counts and other row details stay plain. */
+@media (any-hover: hover) {
+  :root:not([data-touch-input]) a:hover { --link-underline: underline; }
+}
+:root:not([data-touch-input]) a:focus-visible { --link-underline: underline; }
 button, .button {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
   padding: 8px 16px; border: 0; border-radius: 10px; background: var(--button);
@@ -65,7 +71,7 @@ button:disabled { background: var(--surface); color: var(--muted); cursor: defau
 :root[data-touch-input] :is(input:not([type=range]),textarea,select):focus { border-color: var(--secondary); }
 @media (any-pointer: coarse) {
   :where(a[href],button,summary,label) { -webkit-tap-highlight-color: transparent; }
-  :where(a[href],button:enabled,summary):active { text-decoration: underline; }
+  :where(button:enabled,summary):active { text-decoration: underline; }
 }
 .primary { background: var(--text); color: var(--main-ink); }
 .destructive { color: var(--danger); }

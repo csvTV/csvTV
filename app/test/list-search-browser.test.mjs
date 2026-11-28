@@ -152,3 +152,121 @@ test('Create an empty list, restore it on another device and add a TMDB search r
   assert.deepEqual(remoteList().filter(row=>row.show).map(row=>[row.show_id,row.show]),[[remote.show_id,remote.show]]);
   assert.deepEqual(readCsv('watched',cloud.files.get('/watched.csv').bytes).rows.map(row=>[row.show_id,row.times_watched]),[[local.show_id,1]]);
 });
+
+test('An empty Watchlist accepts saved and catalog shows but explains ineligible results', {timeout:90000},async t=>{
+  const {server} = await testSite(), origin = 'http://127.0.0.1:'+await listen(server);
+  const profile = await mkdtemp(join(tmpdir(),'csvtv-watchlist-search-')), cloud = offlineProviders(origin);
+  const started = {show_id:45,show:'The Listening House'}, remote = {show_id:46,show:'Signal Park'};
+  const dropped = {show_id:47,show:'Ferry Lane'}, local = {show_id:48,show:'Harbor Lights'};
+  await cloud.settings({tmdb_key:'fictional-offline-key'});
+  await cloud.upload('watched.csv',writeCsv('watched',[{...started,season:1,episode:1,episode_id:45011,title:'Recording 1',times_watched:1}]));
+  await cloud.upload('ratings.csv',writeCsv('ratings',[{...local,rating:8}]));
+  await cloud.upload('lists.csv',writeCsv('lists',[{...dropped,list:'Dropped'}]));
+  const queries = [];
+  async function respond(params,send) {
+    const url = new URL(params.request.url);
+    if (params.request.method !== 'GET' || url.hostname !== 'api.themoviedb.org') return cloud.respond(params,send);
+    let body;
+    if (url.pathname === '/3/search/tv') {
+      const term = url.searchParams.get('query').toLowerCase();
+      queries.push(term);
+      const results = [started,remote,dropped].filter(row=>row.show.toLowerCase().includes(term))
+        .map(row=>({id:row.show_id,name:row.show}));
+      body = {page:1,total_pages:1,results};
+    } else {
+      const known = [dropped,local].find(row=>url.pathname === '/3/tv/'+row.show_id);
+      if (!known) return cloud.respond(params,send);
+      body = {id:known.show_id,name:known.show,status:'Planned',seasons:[],keywords:{results:[]},external_ids:{imdb_id:null}};
+    }
+    return send('Fetch.fulfillRequest',{requestId:params.requestId,responseCode:200,
+      responseHeaders:[{name:'Access-Control-Allow-Origin',value:origin},{name:'Content-Type',value:'application/json'}],
+      body:Buffer.from(JSON.stringify(body)).toString('base64')});
+  }
+  let browser;
+  t.after(async()=>{
+    try { await browser?.close(); }
+    finally { await stop(server); await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:150}); }
+  });
+  const visit = route=>browser.navigate(origin+'/tracker/#/'+route);
+  const searchBox = '.watchlist-screen .list-tools input[type=search]';
+  const field = 'document.querySelector('+JSON.stringify(searchBox)+')';
+  const result = id=>'document.querySelector(\'.list-search-menu:not([hidden]) button[data-show="'+id+'"]\')';
+  const queued = id=>'document.querySelector(\'[data-watchlist-remove="'+id+'"]\')';
+  async function search(show,status) {
+    await browser.waitFor(field+'?.matches(":enabled")');
+    await browser.evaluate(field+'.focus(); '+field+'.select()');
+    await browser.send('Input.insertText',{text:show.show});
+    const target = result(show.show_id);
+    await browser.waitFor(target+'?.textContent === '+JSON.stringify(status),show.show+' search result is '+status);
+    assert.equal(await browser.evaluate(target+'.disabled'),status !== 'Add');
+  }
+  async function signIn(name) {
+    browser = await openChromium(join(profile,name),respond);
+    await linkFixture(browser,origin);
+    await visit('settings');
+    await browser.waitFor('document.querySelector(".sync-state")?.dataset.synced === "true"');
+    await visit('watchlist');
+  }
+  await signIn('desktop');
+  await browser.waitFor(field+'?.matches(":enabled")');
+  assert.equal(await browser.evaluate('document.querySelectorAll("[data-watchlist-remove]").length'),0);
+  await search(started,'Started');
+  await search(dropped,'Dropped');
+  await search(local,'Add'); // This rated show has no catalog search result.
+  await browser.press('ArrowDown');
+  assert.equal(await browser.evaluate('document.activeElement === '+result(local.show_id)),true);
+  await browser.press('Enter');
+  await browser.waitFor(queued(local.show_id));
+  await search(local,'Added');
+  await browser.press('Escape');
+  assert.equal(await browser.evaluate('document.activeElement === '+field+' && '+field+'.getAttribute("aria-expanded") === "false"'),true);
+
+  await browser.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:true});
+  await browser.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  await search(remote,'Add');
+  assert.ok(queries.includes(remote.show.toLowerCase()),'A catalog-only show must come from TMDB');
+  const layout = await browser.evaluate(`(() => {
+    const field = document.querySelector('.watchlist-screen .tv-search-field').getBoundingClientRect();
+    const compact = document.querySelector('.watchlist-screen .watch-density').getBoundingClientRect();
+    const menu = document.querySelector('.list-search-menu').getBoundingClientRect();
+    const item = ${result(remote.show_id)}.getBoundingClientRect();
+    return {oneRow:field.right <= compact.left && field.top < compact.bottom && field.bottom > compact.top,
+      fits:menu.left >= 0 && menu.right <= innerWidth && menu.top >= field.bottom && document.documentElement.scrollWidth <= innerWidth,
+      x:item.x+item.width/2,y:item.y+item.height/2};
+  })()`);
+  assert.ok(layout.oneRow && layout.fits,'Watchlist search, Compact and the open suggestions must fit at 320px');
+  // WebKit can move focus to main during a touch-generated mousedown before delivering the result click.
+  await browser.evaluate(`window.addEventListener('mousedown',event => {
+    if (!event.defaultPrevented && event.target.closest('.list-search-menu button')) {
+      event.preventDefault();
+      document.querySelector('main').focus({preventScroll:true});
+    }
+  },{once:true})`);
+  await browser.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:layout.x,y:layout.y}]});
+  await browser.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await browser.waitFor(queued(remote.show_id));
+  await search(remote,'Added');
+  const heading = await browser.evaluate(`(() => {
+    const box = document.querySelector('.watchlist-screen h1').getBoundingClientRect();
+    return {x:box.left+5,y:box.top+box.height/2};
+  })()`);
+  await browser.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[heading]});
+  await browser.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await browser.waitFor(field+'.getAttribute("aria-expanded") === "false"','an outside tap closes search results');
+  await visit('show/45');
+  await browser.waitFor('document.querySelector(".show-actions .primary")?.textContent === "Finish"');
+  await browser.click('.show-actions .primary');
+  await browser.waitFor('document.querySelector(".show-actions .primary")?.textContent === "Watched again"');
+  await visit('watchlist');
+  await search(started,'Watched');
+  await visit('settings'); await browser.click('[data-sync]');
+  const saved = () => readCsv('lists',cloud.files.get('/lists.csv').bytes).rows;
+  await until(()=>saved().filter(row=>row.list==='Watchlist').length===2,'both Watchlist adds to reach fictional Dropbox');
+  assert.deepEqual(saved().map(row=>[row.show_id,row.list]).sort(),[[46,'Watchlist'],[47,'Dropped'],[48,'Watchlist']]);
+  await browser.close(); browser = undefined;
+
+  await signIn('fresh');
+  await browser.waitFor(queued(remote.show_id)+' && '+queued(local.show_id));
+  await search(remote,'Added');
+  await search(dropped,'Dropped');
+});

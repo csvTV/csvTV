@@ -1,12 +1,14 @@
 .watch-view { min-width: 0; }
 .watchlist-screen, .lists-screen { container: collection / inline-size; }
+.watchlist-screen > .screen-heading { flex-wrap: nowrap; }
+.watchlist-screen > .screen-heading .list-tools { flex: 0 1 22rem; justify-content: flex-end; }
 .watch-lead { margin: 6px 0 12px; color: var(--secondary); }
 .watch-rows { list-style: none; margin: 0; padding: 0; }
 .watch-rows, .list-shows { display: grid; gap: 6px; }
 .watch-rows li, .list-shows > li { min-width: 0; padding-inline: 10px; border-radius: 10px; background: var(--card); }
 .more-watch-rows > li { content-visibility: auto; contain-intrinsic-block-size: auto 92px; }
 .watch-rows a { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-radius: 4px; text-decoration: none; }
-.watch-rows a:is(:hover,:focus-visible) strong { text-decoration: underline; }
+.watch-rows a strong { text-decoration: var(--link-underline, none); }
 .watch-rows .tv-poster { width: 48px; flex: none; }
 .watch-row-text { flex: 1; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
 .watch-row-text strong { font-weight: 600; line-height: 1.3; }

@@ -67,13 +67,15 @@ export function setShowDropped(snapshot: PersonalSnapshot, show: PersonalShow, d
   return changeMembership(added, removed, dropped ? 'Show dropped' : 'Show picked up');
 }
 
-function setWatchlistMember(snapshot: PersonalSnapshot, show: PersonalShow, enabled: boolean, spelling = 'Watchlist'): PersonalEdit | undefined {
+function setWatchlistMember(snapshot: PersonalSnapshot, show: PersonalShow, enabled: boolean, spelling: string, returningSeason: boolean): PersonalEdit | undefined {
   if (enabled && snapshot.lists.some(row => row.show_id === show.show_id && dropMembership(row.list) === 'dropped'))
     throw new PersonalRecordError('Pick up this show before adding it to Watchlist.');
-  if (enabled && snapshot.watchedIds.has(show.show_id))
+  const watched = snapshot.watchedIds.has(show.show_id);
+  if (enabled && watched && !returningSeason)
     throw new PersonalRecordError('This show already has watched episodes.');
   const mine = snapshot.lists.filter(row => row.show_id === show.show_id && upcomingMembership(row.list));
-  if (Boolean(upcomingReason(mine.map(row => row.list))) === enabled) return;
+  const automatic = returningSeason && watched;
+  if (Boolean(upcomingReason(mine.map(row => row.list),automatic)) === enabled) return;
   const desired = enabled ? 'watchlist' : 'hidden';
   const removed = mine.filter(row => upcomingMembership(row.list) !== desired);
   // Keep existing file spellings on a hand-edited record. A removal suppresses repeat imports.
@@ -81,7 +83,7 @@ function setWatchlistMember(snapshot: PersonalSnapshot, show: PersonalShow, enab
   const names = snapshot.lists.filter(row => upcomingMembership(row.list) === desired).map(row => row.list);
   const list = names.includes(canonical) ? canonical : names.sort(compareFileText)[0] ?? canonical;
   const title = enabled ? show.show : mine.find(row => row.show)?.show ?? mine[0]?.show ?? show.show;
-  const added = mine.some(row => upcomingMembership(row.list) === desired) ? [] : [{show_id:show.show_id, show:title, list}];
+  const added = (automatic && enabled) || mine.some(row => upcomingMembership(row.list) === desired) ? [] : [{show_id:show.show_id, show:title, list}];
   return changeMembership(added, removed, enabled ? 'Added to Watchlist' : 'Taken off Watchlist');
 }
 
@@ -94,11 +96,11 @@ function confirmListChange(kind: ListQuestion['kind'], name: string, rows: ListR
   };
 }
 
-export function setListMember(snapshot: PersonalSnapshot, show: PersonalShow, name: string, member: boolean): PersonalEdit | undefined {
+export function setListMember(snapshot: PersonalSnapshot, show: PersonalShow, name: string, member: boolean, returningSeason = false): PersonalEdit | undefined {
   name = canonicalListName(name);
   if (dropMembership(name)) throw new PersonalRecordError('Use Drop or Pick Up on the show page.');
   if (isAnimeClassification(name)) throw new PersonalRecordError('Anime is a Library filter.');
-  if (isWatchlist(name)) return setWatchlistMember(snapshot,show,member,name);
+  if (isWatchlist(name)) return setWatchlistMember(snapshot,show,member,name,returningSeason);
   if (upcomingMembership(name)) throw new PersonalRecordError('Use the Watchlist to change this membership.');
   const rows = snapshot.lists.filter(r => canonicalListName(r.list) === name);
   const before = rows.find(row => row.show_id === show.show_id);

@@ -87,7 +87,7 @@
 }
 .show-season-row::after { content: ''; position: absolute; inset: 0; border-radius: 10px; }
 .show-season-row:hover { background: var(--card); }
-.show-season-row:is(:hover,:focus-visible) .show-season-title strong { text-decoration: underline; }
+.show-season-row .show-season-title strong { text-decoration: var(--link-underline, none); }
 .show-season-controls { display: flex; align-items: center; }
 .show-season-count, .show-season-add { position: relative; min-width: 44px; min-height: 44px; padding: 0; background: transparent; }
 .show-season-add { display: grid; place-items: center; }
@@ -140,7 +140,7 @@
 .show-cast-member, .show-recommendation { display: flex; flex-direction: column; gap: 6px; }
 .show-cast-member { align-items: center; font-size: 14px; color: inherit; text-decoration: none; }
 .show-cast-member > span { max-width: 100%; }
-.show-cast-member:hover > span:not(.show-art), .show-cast-member:focus-visible > span:not(.show-art) { text-decoration: underline; }
+.show-cast-member > span:not(.show-art) { text-decoration: var(--link-underline, none); }
 .show-cast-member .show-art-profile { width: 56px; height: 56px; border-radius: 50%; }
 .show-cast-roles { display: block; width: 100%; min-height: 28px; padding: 4px 2px; background: transparent; color: var(--secondary); font-size: 12px; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
 .show-cast-roles span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -151,7 +151,7 @@
 .show-role-list li + li { margin-top: 4px; }
 .show-recommendation { flex: none; width: 104px; font-size: 14px; font-weight: 600; line-height: 1.35; text-decoration: none; }
 :root[data-theme="light"] .show-recommendation > strong { font-weight: 400; }
-.show-recommendation:hover { text-decoration: underline; }
+.show-recommendation > strong { text-decoration: var(--link-underline, none); }
 @media (min-width:900px) {
   .show-page { gap: 28px; }
   .show-title-block h1 { font-size: 38px; }

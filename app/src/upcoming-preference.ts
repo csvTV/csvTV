@@ -21,14 +21,22 @@ export function upcomingMembership(name: string) {
 }
 
 /** An explicit opt-out wins, including when conflicting list memberships arrive from two devices. */
-export function upcomingReason(names: Iterable<string>) {
-  let member = false;
+export function upcomingReason(names: Iterable<string>, returningSeason = false) {
+  let member = returningSeason;
   for (const name of names) {
     const choice = upcomingMembership(name);
     if (choice === 'hidden' || dropMembership(name) === 'dropped') return null;
     if (choice === 'watchlist' || choice === 'following') member = true;
   }
   return member ? 'watchlist' : null;
+}
+
+/** Retain confirmed returns during a cache refresh, unless the current record hides them. */
+export function retainedSeasonReturns<T extends {id:number}>(previous: readonly T[], rows: readonly ListRow[]) {
+  if (!previous.length) return [];
+  const hidden = new Set(rows.filter(row => upcomingMembership(row.list) === 'hidden' || dropMembership(row.list) === 'dropped')
+    .map(row => row.show_id));
+  return previous.filter(show => !hidden.has(show.id));
 }
 
 /** Resolve memberships from either generation without rewriting a synced file or its revision. */

@@ -273,7 +273,7 @@ test('Show orders Overview, responsive Season tiles and Cast, with editable watc
     assert.deepEqual(Buffer.from(providers.files.get('/watched.csv').bytes),originalRows);
   });
 
-test('an announced empty native season preserves broadcast episode numbers and keeps a caught-up show off Watchlist', {timeout:60000}, async t=>{
+test('an announced empty native season returns a caught-up show to Watchlist and preserves broadcast episode numbers', {timeout:60000}, async t=>{
   const {server}=await testSite();
   const origin='http://127.0.0.1:'+await listen(server), providers=offlineProviders(origin);
   const profile=await mkdtemp(join(tmpdir(),'csvtv-broadcast-'));
@@ -322,7 +322,11 @@ test('an announced empty native season preserves broadcast episode numbers and k
   assert.equal(shown[7][0],'8');assert.match(shown[7][1],/Signal 32/);
   await browser.navigate(origin+'/tracker/#/watchlist');
   await browser.waitFor('document.querySelector("[data-section=more-to-watch] .watch-lead")?.textContent==="No shows with more to watch."');
-  assert.equal(await browser.evaluate('document.querySelector(".watchlist-screen > .watch-lead").textContent'),'Your Watchlist is empty.');
-  assert.equal(await browser.evaluate('document.querySelectorAll(".watchlist-screen .watch-rows li").length'),0);
+  const upcoming=await browser.evaluate('Array.from(document.querySelectorAll("[data-section=upcoming] .watch-rows a"),a=>({href:a.hash,text:a.textContent,dated:!!a.querySelector("time")}))');
+  assert.equal(upcoming.length,1);
+  assert.equal(upcoming[0].href,'#/show/'+id);
+  assert.match(upcoming[0].text,/TMDB Season 2 · No date announced/);
+  assert.equal(upcoming[0].dated,false,'The next episode date in the current broadcast season cannot date the new native season.');
+  assert.equal(await browser.evaluate('document.querySelectorAll("[data-section=available] li,[data-section=more-to-watch] li").length'),0);
   assert.equal(new TextDecoder().decode(providers.files.get('/watched.csv').bytes),watched);
 });

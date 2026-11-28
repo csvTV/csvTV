@@ -293,26 +293,29 @@ export async function watchViewCases(run) {
     }, 1080));
 
   await run('Watchlist groups available episodes and upcoming shows while retaining titles with an unknown schedule', () => {
+    const undatedReturn = {...show(35,'Zephyr Ledger',1),status:'Returning Series',
+      seasons:[{season:1,episodeCount:1,name:'Season 1'},{season:2,episodeCount:0,name:'Season 2',airDate:null}]};
     const fixture = {
       shows: [show(21, 'Zinc Hollow', 2, '2026-11-18'), show(22, 'Amber Station', 1, '2026-11-18'),
         show(23, 'Far Shore', 5, '2026-12-01'), {...show(24, 'Copper Hill', 0),firstAirDate:null}, show(25, 'East Junction', 2, '2026-11-17'),
         show(26, 'Birch Street', 3), show(27, 'Completed yesterday', 1, '2026-11-17'),
         show(28, 'Zero aired', 0), show(29, 'Stopped', 2, '2026-11-18'),
         {...show(30, 'Preview special', 0), firstAirDate:'2026-12-02',
-          nextAirDate:'2026-12-02', nextEpisode:{season:1, episode:1, airDate:'2026-12-02'}}],
+          nextAirDate:'2026-12-02', nextEpisode:{season:1, episode:1, airDate:'2026-12-02'}}, undatedReturn],
       missing: [31, 34],
-      tables: { watched: [21, 22, 27, 31].map(id => watched(id)).concat([watched(28, 1, 0)]),
+      tables: { watched: [21, 22, 27, 31, 35].map(id => watched(id)).concat([watched(28, 1, 0)]),
         lists: [21, 22, 23, 24, 26, 29, 32, 34].map(id => member(id, 'wAtChLiSt')).concat([member(29, 'Stopped'), member(34, 'Hidden from upcoming'), member(25, 'Following upcoming'), member(30, 'Following upcoming'), member(33, 'Elsewhere')]) },
     };
     return exercise(fixture, async ({ root, doc, frame, find, ids, link, routes }) => {
       check([...root.querySelectorAll('h2')].map(node => node.textContent).join('|') === 'Upcoming|Available to watch|More to watch', 'Watchlist section order changed');
-      check(!link(29) && ids(find('[data-section="upcoming"]')) === '30,24,32' && ids(find('[data-section="available"]')) === '26,25,23' &&
+      check(!link(29) && ids(find('[data-section="upcoming"]')) === '30,24,32,35' && ids(find('[data-section="available"]')) === '26,25,23' &&
         ids(find('[data-section=more-to-watch]')) === '22,27,21',
         'Unexpected membership or ordering: ' + ids());
       check(link(30).textContent.includes('S1 E1') && link(30).lastElementChild.dateTime === '2026-12-02' &&
         link(30).textContent.endsWith('2 Dec 2026'), 'Announced episode or date missing');
       check(link(25).textContent.endsWith('3 aired episodes to watch') && !find('time', link(25)), 'The published episode and both older episodes should count without a stale date');
       check(link(32).textContent.endsWith('Schedule unavailable'), 'Uncached followed show lacked its schedule state');
+      check(!find('time',link(35)), 'An undated new season displayed a made-up premiere date');
       check(doc.documentElement.scrollWidth <= frame.clientWidth, 'Upcoming overflowed at 320px');
       link(23).click();
       check(routes.at(-1)?.id === 23, 'Upcoming row navigation');

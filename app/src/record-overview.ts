@@ -55,6 +55,7 @@ function watchlistPremiere(show: OverviewShow) {
 }
 
 export function watchlistUpcomingDate(show: OverviewShow, today: string): string | null {
+  if (show.progress.returningSeason) return show.progress.returningSeason.airDate;
   const next = watchlistNextEpisode(show), premiere = watchlistPremiere(show);
   if (premiere && premiere > today && (!next?.airDate || premiere <= next.airDate)) return premiere;
   return next?.airDate && next.airDate > today ? next.airDate : null;
@@ -64,6 +65,10 @@ export function watchlistSections(shows: readonly OverviewShow[], today: string)
   const upcoming: OverviewShow[] = [], available: OverviewShow[] = [];
   for (const show of shows) {
     if (!show.progress.upcoming) continue;
+    if (show.progress.returningSeason) {
+      upcoming.push(show);
+      continue;
+    }
     const {metadata, progress} = show, next = watchlistNextEpisode(show);
     const premiere = watchlistPremiere(show);
     const hasAired = progress.aired > 0 || (premiere && premiere <= today) ||
@@ -182,6 +187,7 @@ export function overviewWithCache(tables: Omit<RecordTables, 'settings'>, ids: r
 
 export function projectShowRecords(tables: Omit<RecordTables, 'settings'>, ids: readonly number[], today: string, cache?: ShowCache) {
   const watched = groupRows(tables.watched);
+  const savedLists = groupRows(tables.lists);
   const lists = groupRows(visibleListRows(tables.lists,false,watched));
   const ratings = new Map(tables.ratings.map(row => [row.show_id, row]));
   const descriptions = new Map(tables.shows.map(row => [row.show_id, row]));
@@ -202,7 +208,7 @@ export function projectShowRecords(tables: Omit<RecordTables, 'settings'>, ids: 
         description?.show || metadata?.show || 'Show ' + id,
       posterPath: metadata?.posterPath ?? null,
       rating: rating?.rating ?? null, lists: memberships.map(row => row.list), metadata:schedule,
-      missing: entry?.value === null, progress: watchProgress(id, rows, memberships, info, today) };
+      missing: entry?.value === null, progress: watchProgress(id, rows, savedLists.get(id) ?? [], info, today) };
     return { show, rows, seasonDetails };
   });
 }

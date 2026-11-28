@@ -41,7 +41,7 @@
 .list-shows { list-style: none; padding: 0; margin: 0; }
 .list-shows > li { display: flex; gap: 10px; align-items: center; min-height: 72px; }
 .list-shows a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; text-decoration: none; }
-.list-shows a:is(:hover,:focus-visible) strong { text-decoration: underline; }
+.list-shows a strong { text-decoration: var(--link-underline, none); }
 .list-shows .tv-poster { width: 40px; flex: none; }
 .watch-compact .list-shows .tv-poster { display: none; }
 .watch-compact .list-shows > li, .watch-compact .list-shows a { min-height: 44px; }

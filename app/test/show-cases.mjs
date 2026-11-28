@@ -405,10 +405,22 @@ export async function showCases(run) {
         root.querySelector('[data-season="1"] small').textContent.includes('3rd time 1 of 2'),
         'Season count should show completed watches and the caption should retain partial rewatch progress.');
       click('.show-more');
-      check(values('dialog button').join('|') === 'Season order|Remove watches|Cancel', 'Completed show offered Watchlist changes or a duplicate rewatch.');
+      check(values('dialog button').join('|') === 'Season order|Remove from Watchlist|Remove watches|Cancel' &&
+        !root.querySelector('.show-actions .show-watchlist'), 'Caught-up show did not offer its announced season opt-out exclusively in More.');
       [...root.querySelectorAll('dialog button')].find(b => b.textContent === 'Remove watches').click();
       await pending;
       check(removals.at(-1)?.length === 1 && removals.at(-1)[0] === id, 'Removal did not request a whole-show confirmation.');
+      const originalSeasons=show.seasons;
+      try {
+        show.seasons=originalSeasons.filter(season=>season.season_number!==2);
+        await service.refresh({kind:'show',id}); await mount();
+        click('.show-more');
+        check(values('dialog button').join('|') === 'Season order|Remove watches|Cancel' && !root.querySelector('.show-watchlist'),
+          'A caught-up series without another announced season offered Watchlist changes.');
+      } finally {
+        show.seasons=originalSeasons;
+        await service.refresh({kind:'show',id}); await mount();
+      }
     });
     await run('Desktop season rows link to their own episodes without opening a season or changing watches on Show', async () => {
       screen.dispose();
@@ -449,7 +461,8 @@ export async function showCases(run) {
       await mount(id);
       check(!root.querySelector('.show-actions .primary') && root.querySelector('.show-more') && root.textContent.includes('A TMDB key is needed.'), 'Cached show lost removal or still offered marking without a key.');
       click('.show-more');
-      check(values('dialog button').join('|') === 'Season order|Remove watches|Cancel', 'Cached keyless watched show offered a Watchlist change or a positive mark.');
+      check(values('dialog button').join('|') === 'Season order|Remove from Watchlist|Remove watches|Cancel',
+        'A cached season announcement lost its Watchlist opt-out after the key was removed.');
       root.querySelector('dialog').dispatchEvent(new Event('cancel', { cancelable: true }));
       await mount(42);
       check(root.querySelector('h1').textContent === 'Paper Lighthouse' &&
