@@ -198,7 +198,29 @@ export async function recoveryScreenCases(run) {
       check(apply.disabled, 'A background restore enabled acceptance during a hold');
       actions.busy = false; await screen.refresh();
       check(!apply.disabled, 'Restoring remained disabled after the hold');
-      const erase = root.querySelector('[data-clear-device]'), stale = delayNext();
+      const erase = root.querySelector('[data-clear-device]'), canceled = delayNext();
+      let erasures = 0;
+      actions.erase = async () => { erasures++; };
+      erase.click(); await canceled.started;
+      const modal = root.querySelector('dialog'), confirm = modal.querySelector('.destructive');
+      check(confirm.disabled && modal.textContent.includes('Preparing backup downloads'), 'Erase was available while preparing its backup');
+      actions.busy = true; actions.changed.dispatchEvent(new Event('change'));
+      check(confirm.disabled && [...modal.querySelectorAll('p')].some(p => !p.hidden && p.textContent.includes('Waiting for Dropbox')),
+        'The dialog did not explain a sync that started while preparing the backup');
+      confirm.click();
+      const objectUrls = frame.contentWindow.URL, create = objectUrls.createObjectURL;
+      let generated = 0;
+      objectUrls.createObjectURL = file => { generated++; return create.call(objectUrls, file); };
+      try {
+        [...modal.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click();
+        check(!modal.open && !root.querySelector('[data-device-wait]').hidden, 'Cancel stayed blocked during preparation or hid the device wait');
+        canceled.gate.resolve();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        check(!root.querySelector('dialog') && !generated && !erasures && !root.querySelector('[data-device-result]').textContent,
+          'The canceled backup created download URLs, reopened a dialog, erased data or reported an error');
+      } finally { objectUrls.createObjectURL = create; }
+      actions.busy = false; actions.changed.dispatchEvent(new Event('change'));
+      const stale = delayNext();
       erase.click(); await stale.started;
       root.querySelector('dialog').dispatchEvent(new Event('cancel', {cancelable:true}));
       await until(() => !erase.disabled, 'Canceled erase kept the control disabled');
@@ -416,7 +438,7 @@ export async function recoveryScreenCases(run) {
       const screen = await mount();
       const openErase = async () => {
         root.querySelector('[data-clear-device]').click();
-        return until(() => root.querySelector('dialog .sheet button:last-child'), 'Erase confirmation did not open');
+        return until(() => root.querySelector('dialog .destructive:enabled'), 'Erase confirmation did not become ready');
       };
       const cutoff = credentials.signInDeadline;
       await store.storeExchangedSession(credentials);

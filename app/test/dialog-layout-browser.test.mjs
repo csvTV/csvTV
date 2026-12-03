@@ -76,7 +76,7 @@ test('dialog footers leave room between decisions, including wrapped and offline
       await browser.waitFor('document.documentElement.dataset.theme === ' + JSON.stringify(theme));
       await browser.waitFor('document.querySelector("[data-cloud-reason]")?.innerText === "Synced"');
       for (const [trigger, selector] of [
-        ['[data-clear-device]','.destructive'], ['[data-edit]','form .actions'],
+        ['[data-clear-device]','.destructive:enabled'], ['[data-edit]','form .actions'],
         ['[data-dropbox-help]','.help-actions'], ['[data-help]','.help-actions'], ['[data-mdblist-help]','.help-actions'],
       ]) {
         await browser.click(trigger);
@@ -141,7 +141,7 @@ test('dialog footers leave room between decisions, including wrapped and offline
   await route('settings');
   await browser.offline(true);
   await browser.click('[data-clear-device]');
-  await check('.clear-device-review .destructive','Offline device clear');
+  await check('.clear-device-review .destructive:enabled','Offline device clear');
   assert.equal(await browser.evaluate('document.querySelectorAll("dialog:modal a[download]").length'),4);
   await browser.press('Tab',{shift:true});
   assert.equal(await browser.evaluate('document.activeElement.innerText'),'Clear this device');
