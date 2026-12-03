@@ -43,20 +43,15 @@
 .show-title-block h1 { font-size: 28px; }
 .show-facts { color: var(--secondary); font-size: 14px; margin-top: 6px; }
 .show-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-@media (max-width:899px) {
-  .show-labels .outside-scores { flex-basis: 100%; }
-}
-.show-list-tag { border-radius: 20px; background: var(--button); color: var(--text); padding: 2px 9px; font-size: 12px; }
+.show-list-tag { order: 1; border-radius: 20px; background: var(--button); color: var(--text); padding: 2px 9px; font-size: 12px; white-space: nowrap; }
 .show-rating { border: 0; background: transparent; min-height: 36px; padding: 4px 0; font-weight: 600; font-size: 15px; }
 .show-rating:not(:has(small)) { color: var(--secondary); }
 .show-rating small { color: var(--secondary); font-weight: 500; }
-.show-labels .outside-scores { order: 1; }
 .show-streaming {
   display: inline-flex; align-items: center; gap: 4px; order: 2; min-height: 36px;
   color: var(--secondary); font-size: 13px; text-decoration: none; border-radius: 4px;
 }
 .show-streaming::before { content: ''; width: 1px; height: 18px; margin-inline-end: 3px; background: var(--line); }
-.show-labels .show-list-tag { order: 3; }
 .watch-logo, .watch-more-count {
   display: inline-grid; place-items: center; flex: none; height: 24px; min-width: 24px;
   overflow: hidden; border-radius: 5px; background: var(--button); color: var(--text);
@@ -70,9 +65,8 @@
   .show-streaming:hover .watch-more-count { background: color-mix(in srgb,var(--button),var(--text) 14%); }
 }
 @media (max-width:899px) {
-  .show-streaming { order: 0; min-height: 44px; }
-  .show-labels .show-list-tag { order: 1; }
-  .show-labels .outside-scores { order: 2; }
+  .show-streaming { min-height: 44px; }
+  .show-labels .outside-scores { order: 3; flex-basis: 100%; }
 }
 @media (max-width:380px) {
   .show-streaming { gap: 3px; }

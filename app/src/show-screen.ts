@@ -446,14 +446,14 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
         closeSheet = openRatingSheet(page, ctx, personalShow, currentRating, () => restoreFocus('.show-rating'));
       };
       personal.append(rating);
+      if (tables.lists.some(row => canonicalListName(row.list) === favoritesList)) {
+        personal.append(el('span', 'show-list-tag', favoritesList));
+      }
       if (loadStreaming || checkSource) {
         loadStreaming = false;
         void ctx.run(() => streaming.refresh(key));
       }
       personal.append(streaming.link);
-    }
-    if (tables.lists.some(row => canonicalListName(row.list) === favoritesList)) {
-      personal.append(el('span', 'show-list-tag', favoritesList));
     }
     if (personal.childElementCount) titleBlock.append(personal);
     const buttons = el('div', 'show-actions');

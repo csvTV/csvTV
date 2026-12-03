@@ -40,7 +40,8 @@ function showGeometry() {
     return {left,top,bottom,right,height,width};
   }
   return {
-    rating:bounds('.show-rating'),imdb:bounds('.show-labels .imdb-score'),stream:bounds('.show-streaming'),
+    rating:bounds('.show-rating'),imdb:bounds('.show-labels .imdb-score'),
+    favorite:bounds('.show-list-tag'),stream:bounds('.show-streaming'),
     icons:[...document.querySelectorAll('.show-streaming .watch-logo')].map(el => el.getBoundingClientRect().width),
     overflow:document.documentElement.scrollWidth-innerWidth,
   };
@@ -59,6 +60,7 @@ test('the packaged Show and Where to watch group brands, retain regional access 
     finally { await stop(server); await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:150}); }
   });
   await cloud.upload('ratings.csv',writeCsv('ratings',[{...show,rating:6}]));
+  await cloud.upload('lists.csv',writeCsv('lists',[{...show,list:'Favorites'}]));
   await cloud.settings({tmdb_key:'fictional-offline-key',imdb_source:'omdb',omdb_key:'fictional-imdb-key',watch_region:'US'});
   async function respond(event,send) {
     const {requestId,request} = event, url = new URL(request.url);
@@ -147,13 +149,16 @@ test('the packaged Show and Where to watch group brands, retain regional access 
     const phone = width < 700;
     await browser.send('Emulation.setDeviceMetricsOverride',{width,height:810,deviceScaleFactor:1,mobile:phone});
     await browser.send('Emulation.setTouchEmulationEnabled',{enabled:phone});
-    const {rating,imdb,stream,icons,overflow} = await browser.evaluate('('+showGeometry+')()');
-    const neighbor = phone ? rating : imdb;
+    const {rating,imdb,favorite,stream,icons,overflow} = await browser.evaluate('('+showGeometry+')()');
+    const lastRating = phone ? rating : imdb;
+    const sameRow = (a,b) => a.top < b.bottom && b.top < a.bottom;
     assert.ok(overflow <= 1,'No horizontal scrolling at '+width);
     assert.ok(icons.length===3 && icons.every(n=>n>0 && n===icons[0]),'Three equally sized logos at '+width);
-    assert.ok(stream.left>=neighbor.right-1 && stream.top<neighbor.bottom && neighbor.top<stream.bottom,
-      'The streaming link is beside '+(phone?'the personal rating':'IMDb')+' at '+width);
-    if (phone) assert.ok(imdb.top>=Math.min(stream.bottom,rating.bottom)-1,'External ratings have their own row at '+width);
+    assert.ok(sameRow(lastRating,favorite) && favorite.left>=lastRating.right-1,
+      'Favorites follows '+(phone?'the personal rating':'IMDb')+' at '+width);
+    assert.ok(sameRow(favorite,stream) ? stream.left>=favorite.right-1 : phone && stream.top>=favorite.bottom-1,
+      'Streaming follows Favorites, wrapping when the phone runs out of room at '+width);
+    if (phone) assert.ok(imdb.top>=stream.bottom-1,'External ratings have their own row after streaming at '+width);
     await openDetail(width===1440?'mouse':width===390?'touch':'keyboard');
     await browser.waitFor(selector('section[data-offer]')+'?.getClientRects().length','regional offers');
     const sections = await browser.evaluate(`Object.fromEntries([...document.querySelectorAll('section[data-offer]')].map(section =>
