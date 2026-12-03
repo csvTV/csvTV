@@ -97,6 +97,9 @@
   border-radius: 10px; background: var(--card); overflow-wrap: anywhere; font-weight: 600;
 }
 .watch-groups .watch-logo { width: 36px; height: 36px; font-size: 16px; }
+.watch-groups li > div { min-width: 0; display: grid; gap: 2px; }
+.watch-groups li strong { font-weight: 600; }
+.watch-groups li small { color: var(--secondary); font-size: 13px; line-height: 1.35; font-weight: 400; }
 .where-to-watch footer {
   display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between;
   gap: 8px 16px; color: var(--secondary); font-size: 13px;

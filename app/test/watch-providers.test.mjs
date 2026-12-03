@@ -3,7 +3,7 @@ import test from 'node:test';
 import { TmdbError, tmdbResourceKey } from '../src/tmdb-client.ts';
 import { normalizeTmdb } from '../src/tmdb-data.ts';
 import { TmdbService } from '../src/tmdb-service.ts';
-import { providerLogoUrl, streamingProviders } from '../src/watch-providers.ts';
+import { groupedWatchProviders, providerLogoUrl, streamingProviders, watchProviderArtwork } from '../src/watch-providers.ts';
 import { watchAvailability } from '../src/where-to-watch.ts';
 
 const resource = {kind:'watch-providers', id:240};
@@ -33,16 +33,110 @@ test('preview ranks actual streaming services, deduplicates plans, and excludes 
   assert.deepEqual(ids(streamingProviders(region({flatrate:[offer(386,'Peacock Premium'),offer(387,'Peacock Premium Plus')]}))),[386]);
 });
 
-test('current Paramount plans and equivalent regional labels count once; paid add-on channels remain separate', () => {
+test('direct plans and channels share one brand while preserving restricted direct or reseller tiers', () => {
   const offers = region({flatrate:[
     offer(2303,'Paramount Plus Premium',4), offer(2616,'Paramount Plus Essential',2),
     offer(9501,'Silver TV',1), offer(9502,'Paramount Plus Amazon Channel',9),
   ]});
-  assert.deepEqual(ids(streamingProviders(offers)),[2616,9501,9502]);
+  const [paramount] = streamingProviders(offers);
+  assert.deepEqual(ids(streamingProviders(offers)),[2616,9501]);
+  assert.equal(paramount.name,'Paramount+');
+  assert.deepEqual(paramount.plans,['Paramount Plus Essential','Paramount Plus Premium']);
+  assert.deepEqual(paramount.routes,['Prime Video Channels']);
+  assert.deepEqual(paramount.routePlans,{});
   assert.deepEqual(ids(offers.flatrate),[2616,2303,9501,9502]);
   const newIds = region({flatrate:[offer(9702,'Paramount+ Essential',0),offer(9701,'Paramount+',8),offer(9703,'Paramount+ Apple TV Channel',1)]});
-  assert.deepEqual(ids(streamingProviders(newIds)),[9701,9703]);
-  assert.deepEqual(streamingProviders(region({flatrate:[offer(9702,'Paramount+ Essential')]})).map(p=>p.name),['Paramount+ Essential']);
+  assert.deepEqual(ids(streamingProviders(newIds)),[9701]);
+  assert.deepEqual(streamingProviders(newIds)[0].plans,[]);
+  const restricted = streamingProviders(region({flatrate:[
+    offer(9702,'Paramount+ Essential'), offer(9704,'Peacock Premium Plus Amazon Channel'),
+    offer(9705,'Peacock Apple TV channel'),
+  ]}));
+  assert.deepEqual(restricted.find(p=>p.id===9702).plans,['Paramount+ Essential']);
+  const peacock = restricted.find(p=>p.name==='Peacock');
+  assert.equal(peacock.direct,false);
+  assert.deepEqual(peacock.plans,[]);
+  assert.deepEqual(peacock.routePlans,{'Prime Video Channels':['Peacock Premium Plus']});
+  assert.deepEqual(peacock.routes,['Prime Video Channels','Apple TV Channels']);
+});
+
+test('one distinct service per preview slot, with the actual subscription routes for this country', () => {
+  const data = {flatrate:[
+    offer(8,'Netflix',1), offer(1825,'HBO Max Amazon Channel',2),
+    offer(43,'Starz',3), offer(1794,'Starz Amazon Channel'), offer(1855,'Starz Apple TV channel'), offer(634,'Starz Roku Premium Channel'),
+    offer(289,'Cinemax Amazon Channel'),offer(2061,'Cinemax Apple TV channel'),
+  ]};
+  const regions = normalizeTmdb(resource,{id:240,results:{US:data,CA:{flatrate:[
+    {...offer(1899,'HBO Max'),logo_path:'/hbo.jpg'},
+  ]}}});
+  const cached = JSON.parse(JSON.stringify(regions));
+  const art = watchProviderArtwork(cached);
+  const preview = streamingProviders(cached.US,art);
+  assert.deepEqual(preview.map(p=>p.name),['Netflix','HBO Max','STARZ','Cinemax']);
+  assert.deepEqual(preview.map(p=>p.direct),[true,false,true,false]);
+  assert.deepEqual(preview.map(p=>p.routes),[[],['Prime Video Channels'],['Prime Video Channels','Apple TV Channels','Roku Premium'],
+    ['Prime Video Channels','Apple TV Channels']]);
+  assert.equal(preview[1].logoPath,'/hbo.jpg');
+  assert.equal(preview[3].logoPath,null,'Storefront artwork cannot represent an unknown brand logo');
+  assert.deepEqual(groupedWatchProviders(cached.US.flatrate,art),preview);
+  assert.deepEqual(streamingProviders(cached.CA,art).map(p=>[p.name,p.direct,p.routes]),[['HBO Max',true,[]]]);
+  assert.deepEqual(cached,regions,'Existing raw caches are read unchanged');
+});
+
+test('channel identity recognizes explicit storefronts, retains Unicode names and keeps other services distinct', () => {
+  const source = ['Arthaus+','Amazon Arthaus Channel','Arthaus+ Apple TV channel','HBO Max on U-Next','Filmtastic bei Canal+',
+    'Outside TV Features Amzon Channel','Outside TV Features','Channel 4','The Roku Channel','Prime Video',
+    'Apple TV Amazon Channel','Apple TV Store','MGM','MGM Plus Roku Premium Channel','MGM+ Amazon Channel',
+    '灯台 Amazon Channel','灯台','山川 Amazon Channel'];
+  const grouped = groupedWatchProviders(region({flatrate:source.map((s,i)=>offer(9800+i,s))}).flatrate);
+  const byName = name=>grouped.find(p=>p.name===name);
+  assert.equal(grouped.length,13);
+  assert.deepEqual(byName('Arthaus+').routes,['Prime Video Channels','Apple TV Channels']);
+  assert.deepEqual(byName('Outside TV Features').routes,['Prime Video Channels']);
+  assert.equal(byName('Outside TV Features').direct,true);
+  assert.deepEqual(byName('灯台').routes,['Prime Video Channels']);
+  assert.equal(byName('灯台').direct,true);
+  assert.equal(byName('山川').direct,false);
+  for (const direct of ['Channel 4','The Roku Channel','Amazon Prime Video','Apple TV Store','MGM']) assert.deepEqual(byName(direct).routes,[]);
+  for (const [name,routes] of [['HBO Max',['U-Next']],['Filmtastic',['Canal+']],['Apple TV',['Prime Video Channels']],
+    ['MGM+',['Prime Video Channels','Roku Premium']]]) {
+    assert.equal(byName(name).direct,false);
+    assert.deepEqual(byName(name).routes,routes);
+  }
+});
+
+test('a channel-only service uses its own independently corroborated logo, including after a cache reopen', () => {
+  const logo = (id,name,path)=>({...offer(id,name),logo_path:path});
+  const us = {flatrate:[
+    logo(289,'Cinemax Amazon Channel','/cinemax.jpg'),logo(2061,'Cinemax Apple TV channel','/cinemax.jpg'),
+    logo(9500,'Lightship Amzon Channel','/store.jpg'),logo(9501,'Lightship Roku Premium Channel','/store.jpg'),
+    logo(9502,'Skyward Amazon Channel','/shared.jpg'),logo(9503,'Skyward Apple TV channel','/shared.jpg'),
+    logo(9504,'Eastfield Amazon Channel','/shared.jpg'),
+    logo(9505,'Orchid Amazon Channel','/orchid.jpg'),logo(9506,'Orchid Amazon Channel','/orchid.jpg'),
+    logo(9507,'Northern Arc Amazon Channel','/distributor.jpg'),logo(9508,'Northern Arc Apple TV channel','/distributor.jpg'),
+  ]};
+  const results = {US:us,CA:{buy:[logo(9510,'Apple TV Store','/store.jpg')],flatrate:[
+    logo(9511,'Northern Arc','/brand.jpg'),logo(9505,'Orchid Amazon Channel','/orchid.jpg'),
+  ]}};
+  const regions = JSON.parse(JSON.stringify(normalizeTmdb(resource,{id:240,results})));
+  const art = watchProviderArtwork(regions);
+  const services = new Map(streamingProviders(regions.US,art).map(p=>[p.name,p]));
+  assert.equal(services.get('Cinemax').logoPath,'/cinemax.jpg');
+  assert.equal(services.get('Lightship').logoPath,null,'A store uses the same image elsewhere');
+  assert.equal(services.get('Skyward').logoPath,null,'Another channel brand uses the file');
+  assert.equal(services.get('Orchid').logoPath,null,'Repeated rows from the same storefront are only one source');
+  assert.equal(services.get('Northern Arc').logoPath,'/brand.jpg','Direct brand artwork takes precedence');
+  assert.ok([...services.values()].every(p=>!p.direct));
+});
+
+test('separate offer types retain their own eligibility and a rental cannot enter the preview', () => {
+  const rows = region({flatrate:[offer(9501,'Signal Bay Amazon Channel')],free:[offer(9502,'Signal Bay')],
+    ads:[offer(9503,'Signal Bay Apple TV channel')],rent:[offer(9504,'Film Store')],buy:[offer(9505,'Other Store')]});
+  const grouped = key=>groupedWatchProviders(rows[key]).map(p=>[p.name,p.direct,p.routes]);
+  assert.deepEqual(grouped('flatrate'),[['Signal Bay',false,['Prime Video Channels']]]);
+  assert.deepEqual(grouped('free'),[['Signal Bay',true,[]]]);
+  assert.deepEqual(grouped('ads'),[['Signal Bay',false,['Apple TV Channels']]]);
+  assert.deepEqual(streamingProviders(rows).map(p=>p.name),['Signal Bay']);
 });
 
 test('regional data accepts only the requested show, TMDB watch destination and TMDB image paths', () => {

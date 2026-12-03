@@ -14,18 +14,21 @@ const show = {show_id:45,show:'Lantern Radio'};
 const regionLink = country => 'https://www.themoviedb.org/tv/45/watch?locale='+country;
 const offer = (provider_id,provider_name,display_priority,logo_path='/p'+provider_id+'.jpg') =>
   ({provider_id,provider_name,display_priority,logo_path});
-const north = offer(87001,'North Lantern',0);
-const river = offer(87002,'River Screen',1);
+const north = offer(87001,'North Lantern Amazon Channel',0);
 const weekend = offer(87003,'Weekend Rental',0);
 const store = offer(87004,'Silver Store',1,null);
-const netflix = offer(8,'Netflix',30);
-const adPlan = offer(1796,'Netflix Standard with Ads',0);
-const prime = offer(119,'Amazon Prime Video',50);
-const hulu = offer(15,'Hulu',80);
+const netflix = offer(8,'Netflix',1), adPlan = offer(1796,'Netflix Standard with Ads',8);
+const max = offer(1899,'HBO Max',2), maxChannel = offer(1825,'HBO Max Amazon Channel',2);
+const starz = offer(43,'Starz',3), starzPrime = offer(1794,'Starz Amazon Channel',5);
+const starzApple = offer(1855,'Starz Apple TV channel',6), starzRoku = offer(634,'Starz Roku Premium Channel',7);
+const cinemaxPrime = offer(289,'Cinemax Amazon Channel',0,'/cinema.jpg');
+const cinemaxApple = offer(2061,'Cinemax Apple TV channel',1,'/cinema.jpg');
 const regions = {
-  US:{link:regionLink('US'),flatrate:[north,adPlan,river,hulu,prime,netflix],ads:[north],free:[river],rent:[weekend],buy:[store]},
+  US:{link:regionLink('US'),flatrate:[starzApple,cinemaxPrime,netflix,maxChannel,starzRoku,cinemaxApple,starzPrime,starz],
+    ads:[adPlan],free:[starzApple],rent:[weekend],buy:[store]},
   NZ:{link:regionLink('NZ'),ads:[north]},
   CA:{link:regionLink('CA'),buy:[store]},
+  GB:{link:regionLink('GB'),flatrate:[max]},
 };
 
 const header = '.show-labels a.show-streaming';
@@ -43,7 +46,7 @@ function showGeometry() {
   };
 }
 
-test('streaming availability uses regional offers, ranked logos, a responsive header and the packaged detail route', {timeout:90000}, async t => {
+test('the packaged Show and Where to watch group brands, retain regional access routes and reopen offline', {timeout:90000}, async t => {
   const {bytes} = await createRelease(new URL('../dist/',import.meta.url));
   const server = releaseServer(await unpack(bytes));
   const origin = 'http://127.0.0.1:'+await listen(server), cloud = offlineProviders(origin);
@@ -94,7 +97,7 @@ test('streaming availability uses regional offers, ranked logos, a responsive he
   await until(()=>lookups===1,'provider lookup started before the show was left');
   releaseOffers.resolve();
   const nameList = () => browser.evaluate('Array.from(document.querySelectorAll(".show-streaming .watch-logo"),el=>el.title)');
-  const ready = () => browser.waitFor(selector('.show-streaming .watch-more-count')+'?.textContent === "+2" && '+
+  const ready = () => browser.waitFor(selector('.show-streaming .watch-more-count')+'?.textContent === "+1" && '+
     selector('.show-labels .imdb-score')+'?.textContent === "7.4"','three prioritized streaming services and additional count');
   async function openDetail(input='keyboard') {
     if (input==='keyboard') {
@@ -136,7 +139,8 @@ test('streaming availability uses regional offers, ranked logos, a responsive he
   }
   await ready();
   assert.equal(await browser.evaluate(selector(header)+'.hash'),'#/show/45/watch');
-  assert.deepEqual(await nameList(),['Netflix','Amazon Prime Video','Hulu']);
+  assert.deepEqual(await nameList(),['Netflix','HBO Max','STARZ']);
+  assert.match(await browser.evaluate(selector(header)+'.getAttribute("aria-label")'),/Netflix, HBO Max, STARZ and 1 more/);
   await browser.waitFor(`[...document.querySelectorAll('.show-streaming .watch-logo img')].filter(img=>
     img.naturalWidth>0 && img.src.startsWith('https://image.tmdb.org/t/p/')).length===3`,'all three TMDB logos load under the release policy');
   for (const width of [1440,390,320]) {
@@ -153,22 +157,39 @@ test('streaming availability uses regional offers, ranked logos, a responsive he
     await openDetail(width===1440?'mouse':width===390?'touch':'keyboard');
     await browser.waitFor(selector('section[data-offer]')+'?.getClientRects().length','regional offers');
     const sections = await browser.evaluate(`Object.fromEntries([...document.querySelectorAll('section[data-offer]')].map(section =>
-      [section.querySelector('h2').textContent,[...section.querySelectorAll('li')].map(row =>row.innerText.trim())]))`);
+      [section.querySelector('h2').textContent,[...section.querySelectorAll('li')].map(row =>
+        [row.querySelector('strong').textContent,row.querySelector('small')?.textContent ?? null])]))`);
     assert.deepEqual(Object.keys(sections).sort(),['Buy','Free','Free with ads','Rent','Subscription'].sort());
-    for (const name of [north,river,netflix,adPlan,prime,hulu].map(p=>p.provider_name)) {
-      assert.ok(sections.Subscription.some(text=>text.includes(name)),name+' is listed with its subscription plan');
-    }
-    assert.ok(sections.Rent[0].includes('Weekend Rental') && sections.Buy[0].includes('Silver Store'));
+    assert.deepEqual(sections.Subscription,[
+      ['Netflix','Direct'],
+      ['HBO Max','Only via Prime Video Channels'],
+      ['STARZ','Direct · Also via Prime Video Channels, Apple TV Channels, and Roku Premium'],
+      ['Cinemax','Via Prime Video Channels and Apple TV Channels'],
+    ],'four distinct services retain every reported subscription route');
+    assert.deepEqual(sections.Free,[['STARZ','Only via Apple TV Channels']],'a paid direct offer cannot imply free direct access');
+    assert.deepEqual(sections['Free with ads'],[['Netflix','Direct · Netflix Standard with Ads']]);
+    assert.deepEqual(sections.Rent,[['Weekend Rental',null]]);
+    assert.deepEqual(sections.Buy,[['Silver Store',null]]);
+    assert.equal(await browser.evaluate(selector('section[data-offer=flatrate] .watch-logo[title="HBO Max"] img')+'.src'),
+      'https://image.tmdb.org/t/p/w92/p1899.jpg','HBO Max uses brand artwork even when only listed through Prime Video Channels');
+    assert.equal(await browser.evaluate(selector('section[data-offer=flatrate] .watch-logo[title="Cinemax"] img')+'.src'),
+      'https://image.tmdb.org/t/p/w92/cinema.jpg','matching brand artwork from two independent storefronts appears once');
     await browser.waitFor(`[...document.querySelectorAll('section[data-offer=rent] .watch-logo')].some(el=>el.textContent==='W')
       && document.querySelector('section[data-offer=buy] .watch-logo')?.textContent==='S'`,'failed and missing logos have readable fallbacks');
     const columns = await browser.evaluate(`getComputedStyle(document.querySelector('.watch-groups ul')).gridTemplateColumns.split(' ').length`);
     assert.equal(columns,phone?1:2,'Readable provider listing at '+width);
+    assert.ok(await browser.evaluate(`[...document.querySelectorAll('.watch-groups small')].every(note =>
+      note.scrollWidth <= note.clientWidth + 1 && note.getBoundingClientRect().right <= note.closest('li').getBoundingClientRect().right)`),
+      'all access descriptions fit inside their service rows at '+width);
     assert.ok(await browser.evaluate('document.querySelector("main").innerText.includes("JustWatch")'));
     assert.ok(await browser.evaluate('!!'+selector('main a[href="'+regionLink('US')+'"]')));
     assert.ok(await browser.evaluate('document.documentElement.scrollWidth <= innerWidth'),'Full page fits at '+width);
     await back(); await ready();
   }
-  await openDetail(); await selectRegion('NZ','North Lantern'); await back();
+  await openDetail(); await selectRegion('NZ','North Lantern');
+  assert.equal(await browser.evaluate(selector('section[data-offer=ads] .watch-logo')+'.textContent'),'N',
+    'a lone storefront image cannot replace the missing North Lantern brand image');
+  await back();
   await browser.waitFor(selector(header+' .watch-logo')+'?.title === "North Lantern"','one regional streaming service');
   assert.deepEqual(await nameList(),['North Lantern']);
   assert.equal(await browser.evaluate('!!document.querySelector(".show-streaming .watch-more-count")'),false);
@@ -189,7 +210,7 @@ test('streaming availability uses regional offers, ranked logos, a responsive he
   browser = await openChromium(profile,respond);
   await browser.offline(true);
   await browser.navigate(origin+'/#/show/45/watch');
-  await browser.waitFor(selector(regionSelect)+'?.value === "US" && '+selector('section[data-offer=flatrate]')+'?.innerText.includes("Amazon Prime Video")',
+  await browser.waitFor(selector(regionSelect)+'?.value === "US" && '+selector('section[data-offer=flatrate]')+'?.innerText.includes("Only via Prime Video Channels")',
     'bookmarked availability page works offline after a full browser restart');
   assert.equal(await browser.evaluate(selector('.watch-show-title')+'.innerText'),show.show);
   assert.equal(lookups,1,'a cold offline reopening uses saved offers');

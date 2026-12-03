@@ -4,7 +4,8 @@ import type { Screen, ScreenContext } from './screen-context.ts';
 import { recordedShowTitle } from './shows.ts';
 import type { MetadataView } from './tmdb-service.ts';
 import { renderTmdbState } from './tmdb-settings.ts';
-import { providerLogoUrl, streamingProviders, watchProviderFreshMs, watchProviderLink, type WatchProvider, type WatchRegionOffers } from './watch-providers.ts';
+import { groupedWatchProviders, providerLogoUrl, streamingProviders, watchProviderArtwork, watchProviderFreshMs,
+  watchProviderLink, type GroupedWatchProvider, type WatchProvider, type WatchRegionOffers } from './watch-providers.ts';
 import { watchRegionCodes, watchRegionName } from './watch-regions.ts';
 
 type Listing = MetadataView<'watch-providers'>;
@@ -96,7 +97,8 @@ export function showStreamingLink(doc: Document, ctx: ScreenContext, id: number)
   };
   let previous = '';
   const source = watchAvailability(ctx,id,(region,view) => {
-    const providers = streamingProviders(view?.value?.[region]), first = providers.slice(0,3);
+    const availability = view?.value ?? undefined;
+    const providers = streamingProviders(availability?.[region],watchProviderArtwork(availability)), first = providers.slice(0,3);
     const label = 'Where to watch in ' + watchRegionName(region) +
       (first.length ? ': ' + first.map(item=>item.name).join(', ') : '') +
       (providers.length > 3 ? ' and ' + (providers.length - 3) + ' more' : '');
@@ -115,6 +117,32 @@ export function showStreamingLink(doc: Document, ctx: ScreenContext, id: number)
     }
   });
   return {link, refresh:source.refresh, dispose:source.dispose};
+}
+
+const listNames = new Intl.ListFormat('en',{type:'conjunction'});
+
+function accessDescription(provider: GroupedWatchProvider): string {
+  const {direct, plans, routes, routePlans} = provider;
+  const storefronts = listNames.format(routes.map(route => {
+    const availablePlans = routePlans[route];
+    return availablePlans?.length ? route + ' (' + listNames.format(availablePlans) + ')' : route;
+  }));
+  if (!direct) return (routes.length === 1 ? 'Only via ' : 'Via ') + storefronts;
+  const directAccess = plans.length ? 'Direct · ' + listNames.format(plans) : 'Direct';
+  return routes.length ? directAccess + ' · Also via ' + storefronts : directAccess;
+}
+
+function offerRow(doc: Document, provider: WatchProvider, detail?: string) {
+  const item = doc.createElement('li'), copy = doc.createElement('div'), name = doc.createElement('strong');
+  name.textContent = provider.name;
+  copy.append(name);
+  if (detail) {
+    const subtitle = doc.createElement('small');
+    subtitle.textContent = detail;
+    copy.append(subtitle);
+  }
+  item.append(logo(doc,provider),copy);
+  return item;
 }
 
 export function mountWhereToWatchScreen(root: HTMLElement, ctx: ScreenContext, id: number): Screen {
@@ -150,7 +178,8 @@ export function mountWhereToWatchScreen(root: HTMLElement, ctx: ScreenContext, i
     select.value = region;
     if (!view) return;
     const regional: WatchRegionOffers | undefined = view.value?.[region];
-    const signature = JSON.stringify([region,view.status,view.reason,regional]);
+    const artwork = watchProviderArtwork(view.value ?? undefined);
+    const signature = JSON.stringify([region,view.status,view.reason,regional,Array.from(artwork)]);
     if (signature === previous) return;
     previous = signature;
     const sections = doc.createDocumentFragment();
@@ -159,11 +188,8 @@ export function mountWhereToWatchScreen(root: HTMLElement, ctx: ScreenContext, i
       if (!items?.length) continue;
       const section = doc.createElement('section'), heading = doc.createElement('h2'), list = doc.createElement('ul');
       section.dataset.offer = kind; heading.textContent = label;
-      for (const provider of items) {
-        const item = doc.createElement('li'), name = doc.createElement('span');
-        name.textContent = provider.name;
-        item.append(logo(doc,provider),name); list.append(item);
-      }
+      if (kind === 'rent' || kind === 'buy') list.append(...items.map(provider=>offerRow(doc,provider)));
+      else list.append(...groupedWatchProviders(items,artwork).map(provider=>offerRow(doc,provider,accessDescription(provider))));
       section.append(heading,list); sections.append(section);
     }
     offers.replaceChildren(sections);
