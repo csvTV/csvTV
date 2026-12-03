@@ -105,6 +105,7 @@ for(const shape of ['replacement','sparse update'])test('a renderer crash keeps 
   assert.equal(next.csv,target);assert.equal(next.base.content,target);assert.notEqual(next.base.revision,first.base.revision);
   assert.equal(next.pending,null);assert.deepEqual(next.ratings,[rating]);assert.deepEqual(next.lists,[member]);
   assert.equal(new TextDecoder().decode(cloud.files.get('/watched.csv').bytes),target);
+  await browser.waitFor('navigator.serviceWorker.controller && document.querySelector("[data-offline-status]")?.textContent.includes("Ready to open offline.")','installed offline shell after recovery');
   await browser.close();browser=await open();await browser.offline(true);await browser.navigate(origin+'/#/library');
   await browser.waitFor('document.querySelector(".library-grid")?.innerText.includes("Glass Harbour")');
   assert.deepEqual(await browser.evaluate(inspect),next);

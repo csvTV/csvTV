@@ -166,10 +166,14 @@ test('Poster rails reach every title with desktop controls and touch and keep th
         await until(() => boundary(selector,'prev'), 'first poster restores the start of More to watch');
       }
       if (touch) {
-        const {x,y} = await onRail(selector,list => {
-          list.scrollIntoView({block:'center'});
+        const {x,y} = await onRail(selector,async list => {
+          await document.fonts.ready;
+          list.scrollIntoView({block:'center',behavior:'instant'});
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
           const box = list.getBoundingClientRect();
-          return {x:box.right - 24,y:box.top + 36};
+          const x = box.right - 24, y = box.top + 36;
+          if (!list.contains(document.elementFromPoint(x,y))) throw Error('Touch target is outside the rail');
+          return {x,y};
         });
         await browser.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
         for (let delta = 30; delta <= 210; delta += 30) {
