@@ -1060,7 +1060,7 @@ export async function personalApplicationCases(run) {
       await click('.home-search input');
       const text = await waitFor('input[type=search]');
       text.value = 'Listening'; text.dispatchEvent(new Event('input', { bubbles: true })); text.form.requestSubmit();
-      await click('.result-list');
+      await click('.result-list:not(:disabled)');
       await click('dialog[open] input[type=checkbox][value=Watchlist]');
       await until(async () => (await store.snapshot()).tables.lists.length === 1, 'Search did not add the Watchlist membership');
       await dialogButton(doc, 'Done');
