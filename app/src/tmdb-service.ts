@@ -2,6 +2,7 @@ import { DeviceStore, StaleSnapshotError, type PersonalSnapshot, type DeviceChan
 import { TmdbClient, TmdbError, tmdbResourceKey, type RequestContext, type TmdbResource } from './tmdb-client.ts';
 import { appendedTmdbSeasons, normalizeTmdb, withSeasonDetails, type CacheEntry, type RepairObservation, type TmdbDataByKind, type TmdbSeason, type TmdbShow } from './tmdb-data.ts';
 import { cacheExpired, metadataRewrite, seasonWithCacheHistory } from './tmdb-refresh.ts';
+import { watchProviderFreshMs } from './watch-providers.ts';
 import { localCalendarDate, type ShowInfo } from './progress.ts';
 import { markAired, unresolvedAiringSeasons, type BulkWatchAction, type MarkScope } from './marks.ts';
 import { broadcastSeasons } from './broadcast-seasons.ts';
@@ -491,6 +492,15 @@ export class TmdbService {
     if (key !== 'ready') return fallback(key, state.refused ?? 'A TMDB key is needed.');
     if (this.store.role !== 'writer') return fallback('read-only');
     if (!this.environment.online()) return fallback('offline', 'Cannot reach TMDB.');
+    // A regional response covers every country. Opening the full page or changing region
+    // can reuse today's response, including a confirmed absence of offers.
+    if (resource.kind === 'watch-providers' && cached?.value != null) {
+      const age = this.environment.now() - cached.fetchedAt;
+      if (age >= 0 && age < watchProviderFreshMs) {
+        await checkCache();
+        return {status:'ready', value:cached.value, fetchedAt:cached.fetchedAt};
+      }
+    }
     if (onRefreshingCached) {
       if (cached?.value != null) await checkCache();
       const entry = retained();
@@ -499,15 +509,19 @@ export class TmdbService {
     try {
       // Search has no persistent cache. Submit each visit as a transport consumer so a new
       // visit can share the same query and retire its predecessor independently.
-      const {value} = searchCurrent && state.token
+      const {value,fetchedAt} = searchCurrent && state.token
         ? await this.#fetch(resource,tmdbResourceKey(resource),state,state.token,false,true,searchCurrent)
         : await this.#refreshWithState(resource,state,false);
-      return { status: value === null ? 'not-found' : empty(value) ? 'empty' : 'ready', value };
+      return { status: value === null ? 'not-found' : empty(value) ? 'empty' : 'ready', value,
+        ...(resource.kind === 'watch-providers' && {fetchedAt}) };
     } catch (error) {
       if (error instanceof TmdbError && error.kind === 'superseded') throw error;
       if (error instanceof TmdbError && error.kind === 'refused') return fallback('refused', error.message);
       if (resource.kind === 'search' && error instanceof TmdbError && error.kind === 'throttled') {
         return {status:'unavailable',value:null,reason:'unavailable',retryAt:error.retryAt};
+      }
+      if (resource.kind === 'watch-providers' && error instanceof TmdbError && error.kind === 'throttled') {
+        return {...await fallback('unavailable'), retryAt:error.retryAt};
       }
       return fallback('unavailable', 'Cannot reach TMDB.');
     }

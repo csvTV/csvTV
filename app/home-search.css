@@ -80,9 +80,8 @@
 .imdb-score svg { width: 14px; height: 14px; fill: #fab219; }
 .myanimelist-score { display: inline-grid; place-items: center; min-width: 24px; height: 22px; padding: 0 5px; border-radius: 6px; background: #4169c8; color: #fff; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tomatoes-score { display: inline-flex; align-items: center; gap: 4px; }
-.tomatoes-score svg { width: 16px; height: 16px; }
-.tomatoes-score .score-red { fill: var(--score-red); }
-.tomatoes-score .score-green { fill: var(--score-green); }
+.rt-initials { display: inline-grid; place-items: center; min-width: 22px; height: 19px; padding: 0 3px; border-radius: 5px; font-size: 11px; line-height: 1; font-weight: 700; text-decoration: none; background: #25262b; color: #7adb8b; }
+.rt-initials[data-band="coral"] { color: #ff897d; }
 .metacritic-score { display: inline-grid; place-items: center; min-width: 24px; height: 22px; padding: 0 4px; border-radius: 6px; color: #0a0a0c; }
 .metacritic-score[data-band="green"] { background: var(--score-green); }
 .metacritic-score[data-band="yellow"] { background: var(--score-yellow); }

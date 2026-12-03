@@ -99,7 +99,7 @@ test('MyAnimeList job scores follow TMDB seasons across Search, Show, Library an
   await browser.evaluate('(' + seed.toString() + ')(' + JSON.stringify(titles) + ')');
   await viewport(320);
   await route('search?q=coast');
-  await markIs('[data-show="75"] .tomatoes-score','75%');
+  await markIs('[data-show="75"] .tomatoes-score','RT 75%');
   assert.deepEqual(await marks('.tv-results'),[], 'The selected job must suppress the cached MDBList figure while loading');
   release.resolve();
   await markIs('[data-show="75"] .myanimelist-score','9.13');
@@ -204,7 +204,7 @@ test('MyAnimeList job scores follow TMDB seasons across Search, Show, Library an
   };
   await chooseSource('mdblist');
   await route('show/45');
-  await markIs('.show-labels .tomatoes-score','75%');
+  await markIs('.show-labels .tomatoes-score','RT 75%');
   assert.deepEqual(await marks('.show-labels'),[]);
   assert.deepEqual(await marks(split),[]);
   await route('settings');

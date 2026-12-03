@@ -5,6 +5,7 @@ export type TmdbResource =
   | { kind: 'configuration' } | { kind: 'countries' }
   | { kind: 'search'; query: string; page?: number }
   | { kind: 'show'; id: number } | { kind: 'cast'; id: number }
+  | { kind: 'watch-providers'; id: number }
   | { kind: 'external-ids'; id: number } | { kind: 'person'; id: number }
   | { kind: 'season'; id: number; season: number }
   | { kind: 'recommendations'; id: number; page?: number }
@@ -44,6 +45,7 @@ export function tmdbResourceKey(resource: TmdbResource): string {
     case 'show': return 'tv/' + numberPart(resource.id) + '?append_to_response=keywords,external_ids';
     case 'season': return 'tv/' + numberPart(resource.id) + '/season/' + numberPart(resource.season);
     case 'cast': return 'tv/' + numberPart(resource.id) + '/aggregate_credits';
+    case 'watch-providers': return 'tv/' + numberPart(resource.id) + '/watch/providers';
     case 'external-ids': return 'tv/' + numberPart(resource.id) + '/external_ids';
     case 'person': return 'person/' + numberPart(resource.id) + '/tv_credits';
     case 'recommendations': return 'tv/' + numberPart(resource.id) + '/recommendations?page=' + numberPart(resource.page ?? 1, 1, 500);

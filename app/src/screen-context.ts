@@ -8,7 +8,7 @@ import type { LibraryPreferences } from './library-screen.ts';
 export type Route = { page: 'home' | 'settings' | 'imdb-ratings' | 'mal-scores' | 'lists' | 'library' | 'ratings' | 'statistics' | 'export' | 'recovery' | 'hand-merge' | 'trakt-import' | 'anilist-import' }
   | { page: 'watchlist'; section?: 'more-to-watch' }
   | { page: 'search'; query: string } | { page: 'show'; id: number } | { page: 'season'; id: number; season: number }
-  | { page: 'cast'; id: number; showId?: number };
+  | { page: 'cast'; id: number; showId?: number } | { page: 'where-to-watch'; id: number };
 
 export interface Screen {
   ready: Promise<void>;
@@ -26,6 +26,8 @@ export interface ScreenContext {
   canSignInDropbox?: () => boolean;
   canAccessKeys?: () => boolean;
   service: TmdbService;
+  watchRegion(): Promise<string>;
+  setWatchRegion(region:string): Promise<void>;
   critics?: MdbListService;
   imdb?: ImdbService;
   mal?: MalService;

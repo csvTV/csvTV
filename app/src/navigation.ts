@@ -3,7 +3,7 @@ import type { Route } from './screen-context.ts';
 /** Destination for Back when the current screen was opened from a bookmark. */
 export function parentRoute(route: Route): Route {
   switch (route.page) {
-    case 'season': return {page:'show', id:route.id};
+    case 'season': case 'where-to-watch': return {page:'show', id:route.id};
     case 'cast': return route.showId === undefined ? {page:'home'} : {page:'show', id:route.showId};
     case 'recovery': case 'hand-merge': case 'trakt-import': case 'anilist-import':
     case 'imdb-ratings': case 'mal-scores': return {page:'settings'};
@@ -19,6 +19,7 @@ export function routeHref(route: Route): string {
     case 'imdb-ratings': case 'mal-scores': return '#/' + route.page;
     case 'search': return '#/search' + (route.query ? '?' + new URLSearchParams({ q: route.query }) : '');
     case 'show': return '#/show/' + route.id;
+    case 'where-to-watch': return '#/show/' + route.id + '/watch';
     case 'season': return '#/show/' + route.id + '/season/' + route.season;
     case 'cast': return '#/cast/' + route.id + (route.showId !== undefined ? '?show=' + route.showId : '');
   }
@@ -39,11 +40,12 @@ export function readRoute(hash: string): Route {
     return /^(0|[1-9]\d*)$/.test(source) && Number.isSafeInteger(Number(source))
       ? { page: 'cast', id, showId: Number(source) } : { page: 'cast', id };
   }
-  const parts = /^\/show\/(0|[1-9]\d*)(?:\/season\/(0|[1-9]\d*))?$/.exec(path);
+  const parts = /^\/show\/(0|[1-9]\d*)(?:\/(watch)|\/season\/(0|[1-9]\d*))?$/.exec(path);
   if (parts && Number.isSafeInteger(Number(parts[1]))) {
     const id = Number(parts[1]);
-    if (parts[2] === undefined) return { page: 'show', id };
-    if (Number.isSafeInteger(Number(parts[2]))) return { page: 'season', id, season: Number(parts[2]) };
+    if (parts[2]) return { page: 'where-to-watch', id };
+    if (parts[3] === undefined) return { page: 'show', id };
+    if (Number.isSafeInteger(Number(parts[3]))) return { page: 'season', id, season: Number(parts[3]) };
   }
   return { page: 'home' };
 }

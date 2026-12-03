@@ -1,5 +1,6 @@
 import type { EpisodeInfo, SeasonInfo, ShowInfo } from './progress.ts';
 import type { TmdbResource } from './tmdb-client.ts';
+import { normalizeWatchRegions, type WatchRegionOffers } from './watch-providers.ts';
 
 type Kind = TmdbResource['kind'];
 type Named = { id: number; name: string };
@@ -81,6 +82,7 @@ export interface TmdbDataByKind {
   season: TmdbSeason;
   search: TmdbPage;
   recommendations: TmdbPage;
+  'watch-providers': Record<string, WatchRegionOffers>;
   cast: { id: number; name: string; profilePath: string | null; roles: string[]; episodeCount: number }[];
   person: (TmdbTitle & { character?: string })[];
   'external-ids': { imdbId: string | null };
@@ -227,6 +229,9 @@ function normalize(resource: TmdbResource, raw: unknown): TmdbDataByKind[Kind] {
   switch (resource.kind) {
     case 'configuration': return configuration(r);
     case 'show': return show(r, resource.id);
+    case 'watch-providers':
+      if (id(r.id) !== resource.id) return invalid();
+      return normalizeWatchRegions(r.results, resource.id);
     case 'season': return season(r, resource.id, resource.season);
     case 'search':
     case 'recommendations':

@@ -46,6 +46,7 @@ export async function showCases(run) {
     if (path === 'configuration') return Response.json(config);
     if (path === 'tv/17') return unavailable ? new Response(null,{status:503}) : Response.json(show);
     if (path === 'tv/17/aggregate_credits') return Response.json({ id, cast });
+    if (path === 'tv/17/watch/providers') return Response.json({id,results:{}});
     if (path === 'tv/17/recommendations') return Response.json({ page: 1, total_pages: 1, results: [
       { id: 19, name: 'North Reel' }, { id: 18, name: 'Aster Semaphore' }] });
     const season = /^tv\/17\/season\/([012])$/.exec(path);
@@ -73,6 +74,7 @@ export async function showCases(run) {
   const removals = [];
   let pending;
   const ctx = {
+    watchRegion: async () => 'US',
     service, go(route) { navigation.push(route); }, clearUndo() {},
     run(action) { pending = action(); return pending; },
     watch: {
@@ -505,12 +507,12 @@ export async function showCases(run) {
       await mount();
       const rating = () => root.querySelector('.show-rating').getBoundingClientRect();
       const marks = () => root.querySelector('.critic-marks').getBoundingClientRect();
-      check(calls.length === 1 && calls[0].join() === String(id) && values('.critic-marks').join() === '91%0',
+      check(calls.length === 1 && calls[0].join() === String(id) && values('.critic-marks').join() === 'RT 91%0',
         'Opening a show looked up related titles, required TMDB, or hid a zero');
       check(marks().top >= rating().bottom && doc.documentElement.scrollWidth <= frame.clientWidth, 'Phone scores do not fit below the rating');
       environment.online = () => false;
       await screen.refresh();
-      check(calls.length === 1 && values('.critic-marks').join() === '91%0', 'Offline refresh lost the cached scores');
+      check(calls.length === 1 && values('.critic-marks').join() === 'RT 91%0', 'Offline refresh lost the cached scores');
       frame.width = '1100';
       await until(() => frame.contentWindow.matchMedia('(min-width:900px)').matches);
       check(marks().left >= rating().right && marks().top < rating().bottom, 'Desktop scores are separated from the rating');

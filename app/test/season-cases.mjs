@@ -62,7 +62,8 @@ async function exercise(options, body) {
     let question = null, confirmation = true, undo = null, lastRun = null;
     const watch = new WatchActions(service, async value => { question = value; return confirmation; },
       value => { undo = value; }, () => {});
-    const ctx = { service, watch, go() {}, clearUndo: () => watch.clear(), run(operation) { lastRun = operation(); return lastRun; } };
+    const ctx = { service, watch, watchRegion: async () => 'US', go() {}, clearUndo: () => watch.clear(),
+      run(operation) { lastRun = operation(); return lastRun; } };
     mounted = options.show ? mountShowScreen(root, ctx, id) : mountSeasonScreen(root, ctx, id, options.season ?? 1);
     await mounted.ready;
     const find = selector => root.querySelector(selector);

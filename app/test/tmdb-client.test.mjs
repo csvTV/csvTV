@@ -329,6 +329,7 @@ test('all supported endpoints use fixed HTTPS origin, encoded parameters, Englis
     [{ kind: 'cast', id: 42 }, 'tv/42/aggregate_credits'], [{ kind: 'external-ids', id: 42 }, 'tv/42/external_ids'],
     [{ kind: 'person', id: 3 }, 'person/3/tv_credits'],
     [{ kind: 'recommendations', id: 42 }, 'tv/42/recommendations'],
+    [{ kind: 'watch-providers', id: 42 }, 'tv/42/watch/providers'],
     [{ kind: 'find', externalId: 'tt001', source: 'imdb_id' }, 'find/tt001'],
     [{ kind: 'find', externalId: '1234', source: 'tvdb_id' }, 'find/1234'],
   ];

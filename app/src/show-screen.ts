@@ -20,6 +20,7 @@ import { cacheOnlyView, type MetadataView } from './tmdb-service.ts';
 import { openSeasonOrderEditor } from './season-order-editor.ts';
 import { openWatchCountEditor } from './watch-count-editor.ts';
 import { watchEditRunner } from './notices.ts';
+import { showStreamingLink } from './where-to-watch.ts';
 
 interface Details {
   show: MetadataView<'show'>;
@@ -89,6 +90,8 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
   let imdbSource = '';
   let closeSheet: (() => void) | undefined;
   let busy = false;
+  const streaming = showStreamingLink(doc,ctx,id);
+  let loadStreaming = true;
   const actions = { onSettings: () => ctx.go({ page: 'settings' }), onRetry: () => { void ctx.run(open); }, canAccessKeys:ctx.canAccessKeys };
 
   // The title keeps its natural width up to the available space. A wrapped
@@ -443,6 +446,11 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
         closeSheet = openRatingSheet(page, ctx, personalShow, currentRating, () => restoreFocus('.show-rating'));
       };
       personal.append(rating);
+      if (loadStreaming || checkSource) {
+        loadStreaming = false;
+        void ctx.run(() => streaming.refresh(key));
+      }
+      personal.append(streaming.link);
     }
     if (tables.lists.some(row => canonicalListName(row.list) === favoritesList)) {
       personal.append(el('span', 'show-list-tag', favoritesList));
@@ -653,6 +661,7 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
 
   async function open(verifiedKey?:KeyDisplay) {
     const ticket = ++fetching;
+    loadStreaming = true;
     drawing++;
     activeRead?.abort();
     if (ctx.critics) void ctx.run(refreshCritics);
@@ -695,6 +704,7 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
     },
     dispose() {
       closed = true;
+      streaming.dispose();
       activeRead?.abort();
       cancelRecentRead();
       scoreLayout.disconnect();

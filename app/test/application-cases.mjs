@@ -165,6 +165,7 @@ function fixtureClient() {
     }] });
     if (path === 'person/81/tv_credits') return Response.json({ id: 81, cast: [{ ...title, character: 'The Announcer' }], crew: [] });
     if (path === 'tv/45/recommendations') return Response.json({ page: 1, total_pages: 0, results: [] });
+    if (path === 'tv/45/watch/providers') return Response.json({ id: 45, results: {} });
     const season = /^tv\/45\/season\/([012])$/.exec(path);
     if (season) {
       const s = Number(season[1]);
@@ -810,7 +811,7 @@ export async function discoveryApplicationCases(run) {
     }
     check(routeHref(readRoute('#/upcoming')) === '#/watchlist', 'An old Upcoming bookmark lost its destination');
     check(routeHref(readRoute('#/more-to-watch')) === '#/watchlist/more-to-watch', 'An old More to watch bookmark lost its section');
-    for (const path of ['#/library', '#/watchlist', '#/watchlist/more-to-watch', '#/cast/81', '#/cast/81?show=45', '#/cast/81?show=0']) {
+    for (const path of ['#/library', '#/watchlist', '#/watchlist/more-to-watch', '#/cast/81', '#/cast/81?show=45', '#/cast/81?show=0', '#/show/45/watch']) {
       check(routeHref(readRoute(path)) === path, 'Route failed to round trip: ' + path);
     }
     for (const source of ['-1','00','9007199254740992']) {

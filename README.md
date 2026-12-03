@@ -26,6 +26,8 @@ Track TV and anime episodes, rewatches, ratings and lists. Your watch record syn
 1. Sign in to TMDB and copy your **API Read Access Token**. If this is your first time using its API, register for access on that page first. [TMDB API settings](https://www.themoviedb.org/settings/api)
 2. In csvTV, open **Settings** and select **Add key** beside **TMDB key**. Paste the token and select **Save**. You can now search for shows and mark episodes watched.
 
+On a show, select the streaming icons or **Where to watch** to see offers in your region. Each installation loads provider artwork from TMDB using the availability data supplied by JustWatch.
+
 ## 5. Optional ratings and imports
 
 - **Add ratings.** In **Settings**, add an **MDBList key** for Rotten Tomatoes, Metacritic and MyAnimeList show scores. Open **IMDb ratings** to use OMDb, or choose a GitHub job under **IMDb ratings** or **MyAnimeList scores**.

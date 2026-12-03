@@ -647,9 +647,18 @@ export async function homeSearchCases(run) {
       [mark.textContent, mark.dataset.band, frame.contentWindow.getComputedStyle(mark).backgroundColor].join('/'));
     check(bands().join('|') === '61/green/rgb(12, 163, 12)|60/yellow/rgb(250, 178, 25)|40/yellow/rgb(250, 178, 25)|39/red/rgb(245, 69, 42)',
       'Metacritic thresholds or rendered colours differ from the score bands');
-    check(root.querySelector('[data-show="1"] .tomatoes-score .score-red') && root.querySelector('[data-show="1"] .tomatoes-score').textContent === '60%' &&
-      root.querySelector('[data-show="2"] .tomatoes-score circle') && root.querySelector('[data-show="4"] .tomatoes-score').textContent === '0%' &&
+    const rt = id => root.querySelector('[data-show="'+id+'"] .tomatoes-score');
+    check(rt(1)?.textContent === 'RT 60%' && rt(2)?.textContent === 'RT 59%' && rt(4)?.textContent === 'RT 0%' &&
       !root.querySelector('[data-show="3"] .tomatoes-score') && !root.querySelector('[data-show="5"] .critic-marks'), 'Fresh/Rotten threshold, zero, or missing score');
+    const html = frame.contentDocument.documentElement, previousTheme = html.getAttribute('data-theme');
+    for (const theme of ['light','dark']) {
+      html.dataset.theme = theme;
+      const color = el => frame.contentWindow.getComputedStyle(el).color;
+      check(color(rt(1).firstElementChild) === 'rgb(255, 137, 125)' &&
+        color(rt(2).firstElementChild) === 'rgb(122, 219, 139)' && color(rt(1)) === color(rt(2)) &&
+        !rt(1).querySelector('svg') && !rt(2).querySelector('svg'), 'Only the initials should change color at 60% in '+theme);
+    }
+    if (previousTheme === null) html.removeAttribute('data-theme'); else html.dataset.theme = previousTheme;
     check(calls.length === 1 && calls[0].length === 20, 'A page did not submit its shows together');
     root.querySelector('.next-results').click();
     await until(() => calls.length === 2, 'A pending critic lookup blocked Search pagination');

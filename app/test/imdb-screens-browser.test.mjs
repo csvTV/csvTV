@@ -62,6 +62,7 @@ function mockTransport(origin) {
             break;
           case '/aggregate_credits': data = {id,cast:[]}; break;
           case '/recommendations': data = {page:1,total_pages:0,results:[]}; break;
+          case '/watch/providers': data = {id,results:{}}; break;
           default: throw Error('Unexpected TMDB resource');
         }
       }

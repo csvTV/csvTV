@@ -36,6 +36,7 @@ export async function castCases(run) {
     if (path === 'tv/50/aggregate_credits') return Response.json({ id: source, cast: [
       { id: person, name: actor, profile_path: '/joss-vale.jpg', roles: [{ character: 'Guide' }], total_episode_count: 2 }] });
     if (path === 'tv/50/recommendations') return Response.json({ page: 1, total_pages: 0, results: [] });
+    if (path === 'tv/50/watch/providers') return Response.json({id:source,results:{}});
     if (path === 'tv/60/aggregate_credits') return Response.json({ id: 60, cast: [
       { id: 314, name: 'Nira Fern', roles: [{ character: 'Piper' }], total_episode_count: 2 }] });
     if (path === 'tv/61/aggregate_credits') return Response.json({ id: 61, cast: [] });
@@ -74,6 +75,7 @@ export async function castCases(run) {
   let store, service, screen, pending;
   const routes = [];
   const ctx = { get service() { return service; }, go(route) { routes.push(route); },
+    watchRegion: async () => 'US',
     run(action) { pending = action(); return pending; }, clearUndo() {} };
   async function openDevice() {
     screen?.dispose();

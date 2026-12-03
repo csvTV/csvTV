@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { csvColumns, readCsv, validateRow, writeCsv } from "../src/csv.ts";
+import { deviceWatchRegion } from "../src/watch-regions.ts";
+
+test('a watch region round-trips in settings and defaults to an explicit device region', () => {
+  const row = {setting:'watch_region',value:'NZ'};
+  const parsed = readCsv('settings',writeCsv('settings',[row]));
+  assert.deepEqual(parsed.rows,[row]);
+  assert.deepEqual(parsed.findings,[]);
+  for (const value of ['ZZ','us','ABC','']) assert.throws(()=>validateRow('settings',{...row,value}));
+  assert.equal(deviceWatchRegion(['bad_tag','es','en-CA']),'CA');
+  assert.equal(deviceWatchRegion(['zh-Hant-TW']),'TW');
+  assert.equal(deviceWatchRegion(['en','es-419']),'US');
+});
 
 const watchedHeader = csvColumns.watched.join(",");
 const watched = (changes = {}) => ({

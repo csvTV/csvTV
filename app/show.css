@@ -50,6 +50,61 @@
 .show-rating { border: 0; background: transparent; min-height: 36px; padding: 4px 0; font-weight: 600; font-size: 15px; }
 .show-rating:not(:has(small)) { color: var(--secondary); }
 .show-rating small { color: var(--secondary); font-weight: 500; }
+.show-labels .outside-scores { order: 1; }
+.show-streaming {
+  display: inline-flex; align-items: center; gap: 4px; order: 2; min-height: 36px;
+  color: var(--secondary); font-size: 13px; text-decoration: none; border-radius: 4px;
+}
+.show-streaming::before { content: ''; width: 1px; height: 18px; margin-inline-end: 3px; background: var(--line); }
+.show-labels .show-list-tag { order: 3; }
+.watch-logo, .watch-more-count {
+  display: inline-grid; place-items: center; flex: none; height: 24px; min-width: 24px;
+  overflow: hidden; border-radius: 5px; background: var(--button); color: var(--text);
+  font-size: 12px; font-weight: 600; line-height: 1;
+}
+.watch-logo { width: 24px; }
+.watch-logo:has(img) { background: transparent; overflow: visible; }
+.watch-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.watch-more-count { padding-inline: 4px; }
+@media (hover:hover) {
+  .show-streaming:hover .watch-more-count { background: color-mix(in srgb,var(--button),var(--text) 14%); }
+}
+@media (max-width:899px) {
+  .show-streaming { order: 0; min-height: 44px; }
+  .show-labels .show-list-tag { order: 1; }
+  .show-labels .outside-scores { order: 2; }
+}
+@media (max-width:380px) {
+  .show-streaming { gap: 3px; }
+  .show-streaming .watch-logo { width: 20px; height: 20px; min-width: 20px; }
+  .show-streaming .watch-more-count { height: 20px; min-width: 20px; padding-inline: 3px; }
+}
+.where-to-watch { display: grid; gap: 20px; min-width: 0; }
+.where-to-watch h1, .where-to-watch h2 { margin: 0; }
+.watch-show { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; justify-content: space-between; }
+.watch-show-title { min-width: 0; display: flex; align-items: center; gap: 12px; }
+.watch-show-title strong { font-size: 20px; overflow-wrap: anywhere; }
+.watch-show-title .tv-poster { width: 52px; flex: none; }
+.watch-status:empty, .watch-groups:empty { display: none; }
+.watch-groups { display: grid; gap: 20px; }
+.watch-groups h2 { font-size: 18px; margin-bottom: 8px; }
+.watch-groups ul {
+  list-style: none; padding: 0; margin: 0; display: grid; gap: 8px;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+.watch-groups li {
+  display: flex; gap: 12px; align-items: center; padding: 10px 12px; min-width: 0;
+  border-radius: 10px; background: var(--card); overflow-wrap: anywhere; font-weight: 600;
+}
+.watch-groups .watch-logo { width: 36px; height: 36px; font-size: 16px; }
+.where-to-watch footer {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between;
+  gap: 8px 16px; color: var(--secondary); font-size: 13px;
+}
+.where-to-watch footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); }
+@media (max-width:899px) {
+  .watch-groups ul { grid-template-columns: minmax(0,1fr); }
+}
 .show-actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .show-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; grid-area: actions; }
 .show-actions:empty { display: none; }

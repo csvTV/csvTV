@@ -57,7 +57,7 @@ if (!theme.includes(marker)) throw Error('Missing startup dependency marker');
 const startupNames = ['main.js',...modules.startup];
 const routeGroups = [
   ['record-screens.js',['home','library','statistics','season','watchlist','upcoming','more-to-watch']],
-  ['catalog-screens.js',['show','search','cast','lists','ratings']],
+  ['catalog-screens.js',['show','where-to-watch','search','cast','lists','ratings']],
   ['settings-screens.js',['settings','imdb-ratings','mal-scores']],
   ['recovery-screen.js',['recovery']],
   ['hand-merge-screen.js',['hand-merge']],

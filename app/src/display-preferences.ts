@@ -1,7 +1,10 @@
+import { watchRegionCodes } from './watch-regions.ts';
+
 export const displayPreferences = {
   appearance: {setting:'appearance', values:['dark','light','device']},
   statisticsScope: {setting:'statistics_scope', values:['all','tv','anime']},
   watchlistDensity: {setting:'watchlist_density', values:['comfortable','compact']},
+  watchRegion: {setting:'watch_region', values:watchRegionCodes},
   librarySort: {setting:'library_sort', values:['title','rating','episodes','tomatoes','metacritic','imdb','myanimelist']},
   moreSort: {setting:'more_to_watch_sort', values:['left','title']},
   listsSort: {setting:'lists_sort', values:['title','high','low','plays']},

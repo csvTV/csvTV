@@ -69,7 +69,7 @@ test('Search and Show display available critic and MyAnimeList scores on the pho
   await until(() => ids.length, 'first critic lookup');
   assert.equal(await browser.evaluate('document.querySelectorAll(".tv-results li").length'), 3);
   pending.resolve();
-  await browser.waitFor('document.querySelector(\'[data-show="45"] .critic-marks\')?.textContent === "60%39"');
+  await browser.waitFor('document.querySelector(\'[data-show="45"] .critic-marks\')?.textContent === "RT 60%39"');
   await browser.waitFor('document.querySelector(\'[data-show="46"] .myanimelist-score\')?.textContent === "7.3"');
   await until(() => ids.length === 3, 'all three show lookups');
   assert.equal(await browser.evaluate('document.querySelector(\'[data-show="45"] .myanimelist-score\').textContent'), '8.0');
@@ -83,7 +83,7 @@ test('Search and Show display available critic and MyAnimeList scores on the pho
   // Activate the selected result using the keyboard; no screen or service is mounted by the test.
   await browser.evaluate('document.querySelector(\'[data-show="45"] a\').focus()');
   await browser.press('Enter');
-  await browser.waitFor('location.hash === "#/show/45" && document.querySelector(".show-labels .critic-marks")?.textContent === "60%39"');
+  await browser.waitFor('location.hash === "#/show/45" && document.querySelector(".show-labels .critic-marks")?.textContent === "RT 60%39"');
   assert.ok(await browser.evaluate('!document.querySelector(".show-page .myanimelist-score") && document.documentElement.scrollWidth <= innerWidth'));
   assert.deepEqual(ids, [45, 46, 47]);
   await browser.navigate(origin + '/tracker/#/settings');
@@ -93,7 +93,7 @@ test('Search and Show display available critic and MyAnimeList scores on the pho
   await browser.offline(true);
   await browser.navigate(show);
   await browser.waitFor('document.querySelector(".show-title-block h1")?.textContent === "The Listening House" && ' +
-    'document.querySelector(".show-labels .critic-marks")?.textContent === "60%39" && ' +
+    'document.querySelector(".show-labels .critic-marks")?.textContent === "RT 60%39" && ' +
     '!document.querySelector(".show-labels .myanimelist-score")', 'cached Show scores after offline restart');
   assert.deepEqual(ids, [45, 46, 47]);
 });

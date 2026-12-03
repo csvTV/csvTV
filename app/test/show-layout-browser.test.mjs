@@ -300,6 +300,7 @@ test('an announced empty native season returns a caught-up show to Watchlist and
       episode_groups:{results:[]},keywords:{results:[]},external_ids:{}}],
     [tv+'/season/1',{season_number:1,name:'Season 1',episodes}],
     [tv+'/season/2',{season_number:2,name:'Season 2',episodes:[]}],
+    [tv+'/watch/providers',{id,results:{}}],
     [tv+'/aggregate_credits',{id,cast:[]}],[tv+'/recommendations',{page:1,total_pages:0,results:[]}],
   ]);
   browser=await openChromium(profile,(event,send)=>{

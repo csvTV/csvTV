@@ -1,4 +1,5 @@
 import { isDisplaySetting } from './display-preferences.ts';
+import { deviceWatchRegion, watchRegionCodes } from './watch-regions.ts';
 import { mountNotices } from './notices.ts';
 import { createNoticeHistory } from './notice-history.ts';
 import {createNavigationHistory, type VisitValue} from './navigation-history.ts';
@@ -38,7 +39,7 @@ const navLabels = { home: 'Home', library: 'Library', ratings: 'Ratings', watchl
   lists: 'Lists', statistics: 'Statistics', export: 'Export', settings: 'Settings' };
 const screenLabels: Record<Route['page'],string> = {...navLabels,search:'Search',show:'Show',season:'Season',cast:'Cast member',
   recovery:'Backups and restore','hand-merge':'Merge by hand','imdb-ratings':'IMDb ratings','mal-scores':'MyAnimeList scores',
-  'trakt-import':'Import from Trakt','anilist-import':'Import from AniList'};
+  'trakt-import':'Import from Trakt','anilist-import':'Import from AniList','where-to-watch':'Where to watch'};
 function destinations(pages: (keyof typeof navLabels)[], phone = false) {
   return pages.map(page => '<a href="#/' + page + '" data-destination="' + page + '">' + icon(page) +
     '<span>' + (phone && page === 'statistics' ? 'Stats' : navLabels[page]) + '</span></a>').join('');
@@ -313,6 +314,12 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
     void open(next, true, focusTarget);
   }
   const ctx: ScreenContext = { service, critics, imdb, mal, go, run, watch, canAccessKeys, clearUndo: clearRecordActions,
+    async watchRegion() {
+      const { preference } = await service.store.devicePreference('watchRegion');
+      return typeof preference === 'string' && watchRegionCodes.includes(preference)
+        ? preference : deviceWatchRegion(win.navigator.languages);
+    },
+    setWatchRegion: region => service.store.selectDisplayPreference('watchRegion',region),
     openTraktImport: cloud ? () => go({page:'trakt-import'}) : undefined,
     openAniListImport: cloud ? () => go({page:'anilist-import'}) : undefined,
     signInDropbox:cloud ? startSignIn : undefined,
@@ -476,6 +483,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
             case 'cast': return catalog.prepare(v => v.mountCastScreen(content,ctx,next.id,next.showId));
             case 'search': return catalog.prepare(v => v.mountSearchScreen(content,ctx,next.query));
             case 'show': return catalog.prepare(v => v.mountShowScreen(content,ctx,next.id));
+            case 'where-to-watch': return catalog.prepare(v => v.mountWhereToWatchScreen(content,ctx,next.id));
             case 'lists': return catalog.prepare(v => v.mountListsScreen(content,ctx,saved?.page === 'lists' ? saved.name : undefined));
             case 'export': return exportView.prepare(v => v.mountExportScreen(content,ctx));
             case 'trakt-import': return cloud && trakt.prepare(v => v.mountTraktImport(content,ctx,cloud));
@@ -493,7 +501,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
         const showHeading = () => {
           const heading = doc.createElement('h1');
           heading.textContent = screenName;
-          if (parentRoute(next).page === 'settings' || next.page === 'season') content.append(desktopBack);
+          if (parentRoute(next).page === 'settings' || next.page === 'season' || next.page === 'where-to-watch') content.append(desktopBack);
           content.append(heading);
           doc.title = screenName + ' · csvTV';
         };
@@ -534,7 +542,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
           return;
         }
       }
-      if (!needsDropbox && (parentRoute(next).page === 'settings' || next.page === 'season')) content.prepend(desktopBack);
+      if (!needsDropbox && (parentRoute(next).page === 'settings' || next.page === 'season' || next.page === 'where-to-watch')) content.prepend(desktopBack);
       if (restoreFocusedBack) desktopBack.focus({preventScroll:true});
       doc.title = screenName + ' · csvTV';
       if (focusTarget && next.page === 'settings' && (focus || doc.activeElement === content)) {
@@ -605,6 +613,9 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
     void run(() => open({page:'home'},true));
   }, options);
   service.store.addEventListener('providerkeyschange', queueRefresh, options);
+  service.store.addEventListener('watchregionchange', () => {
+    if (route.page === 'show' || route.page === 'where-to-watch') queueRefresh();
+  }, options);
   service.store.addEventListener('recentmarkschange', () => {
     if (service.store.role === 'reader' && route.page === 'home') queueRefresh();
   }, options);
@@ -649,7 +660,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
       route.page === 'watchlist' || route.page === 'cast' || route.page === 'statistics';
   }
   function onCacheChange() {
-    if (!screen || content.inert || !(usesOverview() || ['search','lists','show','season'].includes(route.page))) return;
+    if (!screen || content.inert || !(usesOverview() || ['search','lists','show','season','where-to-watch'].includes(route.page))) return;
     // During first sign-in hundreds of individual metadata commits may arrive
     // while one Library read is still running. Finish that read before the next.
     cacheChanged = true;
@@ -677,7 +688,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
   service.store.addEventListener('tmdbbrowse', event => {
     if (route.page === 'statistics') return;
     const detailOnly = (event as CustomEvent<{detailOnly?:boolean}>).detail?.detailOnly;
-    if (!detailOnly || ['show','season','search','cast'].includes(route.page)) onCacheChange();
+    if (!detailOnly || ['show','season','search','cast','where-to-watch'].includes(route.page)) onCacheChange();
   }, options);
   cacheUpdates?.addEventListener('cachechange', onCacheChange, options);
   win.addEventListener('online', queueRefresh, options);

@@ -219,6 +219,11 @@ export function carrySeasonHistory(next: TmdbSeason, prior: TmdbSeason | null): 
   return reused.size ? { ...next, reusedPositions: [...reused].sort((a, b) => a - b) } : next;
 }
 
+function matchesSeason(value: TmdbDataByKind[keyof TmdbDataByKind] | null, showId: number, number: number): value is TmdbSeason {
+  return !!value && 'episodes' in value && Array.isArray(value.episodes) && 'season' in value &&
+    value.show_id === showId && value.season === number;
+}
+
 /** Apply this patch to the current committed rows only after any UI hold ends.
  * A known episode moving to a new position needs explicit review at step 11. */
 export function metadataRewrite(tables: RecordTables, resource: TmdbResource, value: TmdbDataByKind[keyof TmdbDataByKind] | null,
@@ -233,8 +238,7 @@ export function metadataRewrite(tables: RecordTables, resource: TmdbResource, va
     }
     return patch;
   }
-  if (resource.kind !== 'season' || !value || !('episodes' in value) || !('season' in value) ||
-      value.show_id !== resource.id || value.season !== resource.season) return patch;
+  if (resource.kind !== 'season' || !matchesSeason(value, resource.id, resource.season)) return patch;
   const episodes = new Map(value.episodes.map(e => [e.episode, e]));
   const reused = new Set(value.reusedPositions);
   const previous = new Map(previousSeason?.episodes.map(e => [e.episode, e.episode_id]));

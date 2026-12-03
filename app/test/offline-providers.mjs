@@ -59,6 +59,8 @@ const episodes = [1, 2].map(number => ({
 }));
 
 function metadata(path) {
+  const watch = /^\/3\/tv\/(\d+)\/watch\/providers$/.exec(path);
+  if (watch) return {id:Number(watch[1]),results:{}};
   switch (path) {
     case '/3/configuration':
       return { images: { secure_base_url:'https://image.tmdb.org/t/p/', poster_sizes:['w154'],

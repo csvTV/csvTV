@@ -29,11 +29,6 @@ export function readDisplayRatings(ctx: Pick<ScreenContext, 'critics'|'imdb'|'ma
     render(update: (scores: ShowRatings, source?: keyof ShowRatings) => void) { listener = update; update(scores); } };
 }
 
-// The two original drawings used in the design mockups. Only these fixed paths are inserted as markup.
-const tomato = '<path class="score-red" d="M8 4.4c3.6 0 6.3 2.1 6.3 5.2S11.6 15 8 15s-6.3-2.3-6.3-5.4S4.4 4.4 8 4.4z"/>' +
-  '<path class="score-green" d="M8 6.3 5.6 7.2l.7-2-2-1.3 2.5-.2L8 1.2l1.2 2.5 2.5.2-2 1.3.7 2z"/>';
-const splat = '<g class="score-green"><path d="M8 3C8.6 1.2 10.4 1.4 10.2 3.4 11.4 2.6 13.6 2.2 13 4.6 12.8 5.6 15.4 6 14.6 8 14.2 9 12.6 8.8 12.8 10.2 13 11.6 14.4 12.6 12.8 13.4 11.6 14 11 12.4 9.8 12.6 8.8 12.8 9 15 7.4 14.8 6 14.6 6.8 12.8 5.8 12.4 4.6 12 3.4 13.6 2.4 12.4 1.6 11.4 3.4 10.6 3.2 9.4 3 8.2.8 8.4 1.2 6.6 1.6 5 3.4 6 4 5 4.6 4 3.2 2.6 4.8 2 6.2 1.5 6.6 3.4 8 3z"/>' +
-  '<circle cx="14.3" cy="11.2" r=".8"/><circle cx="1.6" cy="3.4" r=".7"/></g>';
 
 function appendCriticMarks(parent: HTMLElement, scores?: CriticScores) {
   if (!scores || (scores.tomatoes === null && scores.metacritic === null)) return;
@@ -45,11 +40,12 @@ function appendCriticMarks(parent: HTMLElement, scores?: CriticScores) {
     const fresh = scores.tomatoes >= 60;
     mark.className = 'tomatoes-score';
     mark.title = 'Rotten Tomatoes ' + scores.tomatoes + '% · ' + (fresh ? 'Fresh' : 'Rotten');
-    const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 16 16');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.innerHTML = fresh ? tomato : splat;
-    mark.append(svg, scores.tomatoes + '%');
+    const initials = doc.createElement('abbr');
+    initials.className = 'rt-initials';
+    initials.dataset.band = fresh ? 'coral' : 'green';
+    initials.title = 'Rotten Tomatoes';
+    initials.textContent = 'RT';
+    mark.append(initials, ' ' + scores.tomatoes + '%');
     group.append(mark);
   }
   if (scores.metacritic !== null) {
