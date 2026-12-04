@@ -6,7 +6,7 @@ import test from 'node:test';
 import {readCsv,writeCsv} from '../dist/csv.js';
 import {createRelease} from '../package-release.mjs';
 import {openChromium,until} from './offline-chromium.mjs';
-import {linkFixture,offlineProviders} from './offline-providers.mjs';
+import {holdRegionKeyRead,linkFixture,offlineProviders} from './offline-providers.mjs';
 import {listen,stop} from './offline-site.mjs';
 import {releaseServer,unpack} from './release-site.mjs';
 
@@ -101,7 +101,7 @@ test('the packaged Show and Where to watch group brands, retain regional access 
   const nameList = () => browser.evaluate('Array.from(document.querySelectorAll(".show-streaming .watch-logo"),el=>el.title)');
   const ready = () => browser.waitFor(selector('.show-streaming .watch-more-count')+'?.textContent === "+1" && '+
     selector('.show-labels .imdb-score')+'?.textContent === "7.4"','three prioritized streaming services and additional count');
-  async function openDetail(input='keyboard') {
+  async function openDetail(input='keyboard', waitForRegion=true) {
     if (input==='keyboard') {
       await browser.evaluate(selector(header)+'.focus()'); await browser.press('Enter');
     } else {
@@ -120,7 +120,7 @@ test('the packaged Show and Where to watch group brands, retain regional access 
       }
     }
     await browser.waitFor('location.hash === "#/show/45/watch" && '+selector('main h1')+'?.textContent === "Where to watch" && '+
-      selector(regionSelect)+'?.disabled === false','open the availability page via '+input);
+      (waitForRegion ? selector(regionSelect)+'?.disabled === false' : selector(regionSelect)),'open the availability page via '+input);
   }
   async function back() {
     const control = await browser.evaluate(`(() => {
@@ -159,7 +159,45 @@ test('the packaged Show and Where to watch group brands, retain regional access 
     assert.ok(sameRow(favorite,stream) ? stream.left>=favorite.right-1 : phone && stream.top>=favorite.bottom-1,
       'Streaming follows Favorites, wrapping when the phone runs out of room at '+width);
     if (phone) assert.ok(imdb.top>=stream.bottom-1,'External ratings have their own row after streaming at '+width);
-    await openDetail(width===1440?'mouse':width===390?'touch':'keyboard');
+    if (phone) {
+      // A real tap must reach the native picker while its availability read is pending.
+      await browser.evaluate('('+holdRegionKeyRead+')()');
+      let second;
+      try {
+        await openDetail('touch',false);
+        await browser.waitFor('window.regionKeyReadStarted');
+        const point=await browser.evaluate(`(() => {const field=${selector(regionSelect)}, r=field.getBoundingClientRect();
+          return {x:${width===390?'r.left+22':'r.right-12'},y:r.top+r.height/2};})()`);
+        await browser.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+        await browser.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        assert.equal(await browser.evaluate(selector(regionSelect)+'.matches(":open")'),true,
+          'one tap opens the country picker at '+width+'px while availability is still loading');
+        if (width===390) {
+          // The first choice is already at IndexedDB when its completion is delayed.
+          // A second choice must still be usable and survive both outstanding replies.
+          await browser.evaluate('('+holdFirstRegionSave+')()');
+          try {
+            await browser.press('ArrowDown'); await browser.press('Enter');
+            await browser.waitFor('window.firstRegionSaved','first country committed before its reply');
+            assert.ok(await browser.evaluate('document.activeElement==='+selector(regionSelect)),'the first save retained focus');
+            second=await browser.evaluate(selector(regionSelect)+'.options['+selector(regionSelect)+'.selectedIndex+1].value');
+            await browser.press('ArrowDown');
+            await browser.waitFor(selector(regionSelect)+'.value==='+JSON.stringify(second));
+          } finally {await browser.evaluate('window.finishFirstRegionSave()');}
+        } else await browser.press('Escape');
+      } finally {await browser.evaluate('window.releaseRegionKeyRead()');}
+      if (second) {
+        await browser.waitFor(selector('main')+'.innerText.includes("No offers listed for ") && '+selector(regionSelect)+'.value==='+JSON.stringify(second));
+        await until(()=>readCsv('settings',cloud.files.get('/settings.csv').bytes).rows.some(r=>r.setting==='watch_region'&&r.value===second),
+          'the latest country is saved after two rapid choices');
+        await selectRegion('US','Silver Store');
+      }
+    } else {
+      await openDetail('mouse');
+      await browser.evaluate(selector(regionSelect)+'.focus()'); await browser.press('Space');
+      await browser.waitFor(selector(regionSelect)+'.matches(":open")','keyboard opens the desktop country picker');
+      await browser.press('Escape');
+    }
     await browser.waitFor(selector('section[data-offer]')+'?.getClientRects().length','regional offers');
     const sections = await browser.evaluate(`Object.fromEntries([...document.querySelectorAll('section[data-offer]')].map(section =>
       [section.querySelector('h2').textContent,[...section.querySelectorAll('li')].map(row =>
@@ -220,3 +258,16 @@ test('the packaged Show and Where to watch group brands, retain regional access 
   assert.equal(await browser.evaluate(selector('.watch-show-title')+'.innerText'),show.show);
   assert.equal(lookups,1,'a cold offline reopening uses saved offers');
 });
+async function holdFirstRegionSave() {
+  const {DeviceStore}=await import('/storage.js');
+  const save=DeviceStore.prototype.selectDisplayPreference,gate=Promise.withResolvers();
+  window.firstRegionSaved=false;
+  DeviceStore.prototype.selectDisplayPreference=async function(key,...args) {
+    if (key!=='watchRegion') return save.call(this,key,...args);
+    DeviceStore.prototype.selectDisplayPreference=save;
+    await save.call(this,key,...args);
+    window.firstRegionSaved=true;
+    await gate.promise;
+  };
+  window.finishFirstRegionSave=()=>{DeviceStore.prototype.selectDisplayPreference=save;gate.resolve();};
+}

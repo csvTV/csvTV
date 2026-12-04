@@ -76,8 +76,12 @@
 }
 
 .view-choice { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--secondary); font-size: 14px; }
-.view-choice select { font: inherit; min-height: 44px; min-width: 0; max-width: 13rem; color: var(--text); background: var(--card);
+.view-choice select, .watch-region { font: inherit; min-height: 44px; min-width: 0; max-width: 13rem; color: var(--text); background: var(--card);
   border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; cursor: pointer; text-overflow: ellipsis; }
+.watch-region { font-size: 14px; max-width: min(100%,13rem); }
+@media (any-pointer: coarse) {
+  .watch-region { font-size: 16px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+}
 @media (max-width: 899px) {
   .watchlist-screen .watch-lead { margin-top: 0; }
 }

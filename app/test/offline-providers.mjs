@@ -18,6 +18,21 @@ export async function waitForStoredGrant(browser, present) {
   }).toString() + ')(' + present + ')', present ? 'stored Dropbox grant' : 'old Dropbox grant removed from IndexedDB');
 }
 
+// Run in the isolated page before opening the listing for this fictional show.
+export async function holdRegionKeyRead() {
+  const {TmdbService}=await import('/tmdb-service.js');
+  const read=TmdbService.prototype.keyStatus,gate=Promise.withResolvers();
+  window.regionKeyReadStarted=false;
+  TmdbService.prototype.keyStatus=async function(...args) {
+    if (location.hash==='#/show/45/watch') {window.regionKeyReadStarted=true;await gate.promise;}
+    return read.apply(this,args);
+  };
+  window.releaseRegionKeyRead=()=>{
+    TmdbService.prototype.keyStatus=read;
+    gate.resolve();
+  };
+}
+
 // Complete the state transition normally performed after the OAuth token exchange.
 // This helper runs only in isolated browser profiles. The app reads its keys over HTTP.
 export async function linkFixture(browser, origin, base = '/tracker/', legacy = false) {

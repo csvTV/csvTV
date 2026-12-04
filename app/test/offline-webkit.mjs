@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { securityPolicy } from '../hosting-policy.mjs';
 import { createRelease } from '../package-release.mjs';
 import { listen, stop } from './offline-site.mjs';
-import { offlineProviders } from './offline-providers.mjs';
+import { holdRegionKeyRead, offlineProviders } from './offline-providers.mjs';
 import { releaseServer, unpack } from './release-site.mjs';
 
 const require = createRequire(import.meta.url);
@@ -82,6 +82,41 @@ async function connectPhoneProviderFixtures(context) {
     };
   });
 }
+
+test('Phone WebKit opens the native country picker on the first tap while provider access is loading',
+  {timeout:60000}, async t=>{
+    const {webkit}=require(process.env.CSVTV_PLAYWRIGHT_MODULE || 'playwright-core');
+    const {bytes}=await createRelease(new URL('../dist/',import.meta.url));
+    const server=releaseServer(await unpack(bytes)),origin='http://127.0.0.1:'+await listen(server);
+    let browser;
+    t.after(async()=>{try { await browser?.close(); } finally { await stop(server); }});
+    browser=await webkit.launch({headless:true});
+    const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,
+      proxy:{server:origin,bypass:'127.0.0.1'}});
+    const page=await context.newPage();
+    await linkProfile(page,origin);
+    await page.goto(origin+'/#/library');await page.locator('.library-screen').waitFor();
+    await page.evaluate(holdRegionKeyRead);
+    await page.evaluate(()=>{location.hash='#/show/45/watch';});
+    const field=page.getByRole('combobox',{name:'Watch region'});
+    await field.waitFor();await page.waitForFunction(()=>window.regionKeyReadStarted);
+    let next;
+    try {
+      const box=await field.boundingBox();
+      await page.touchscreen.tap(box.x+box.width-12,box.y+box.height/2);
+      assert.ok(await field.evaluate(el=>el.matches(':open')),'first tap opens the native picker');
+      assert.ok(await field.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16),'touch control uses readable type');
+      next=await field.evaluate(el=>el.options[el.selectedIndex+1].value);
+      await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+      await page.waitForFunction(code=>document.activeElement===document.querySelector('select')&&document.activeElement.value===code,next);
+    } finally {await page.evaluate(()=>window.releaseRegionKeyRead());}
+    await page.waitForFunction(async code=>{
+      const {openDeviceStore}=await import('/storage.js'),store=await openDeviceStore();
+      try {return (await store.devicePreference('watchRegion')).preference===code;}
+      finally {await store.closeForUpdate();}
+    },next,{timeout:5000});
+    await page.reload();await page.waitForFunction(code=>document.querySelector('.watch-show select')?.value===code,next);
+  });
 
 test('Phone WebKit repaints the original Watchlist row after app and browser Back from Where to watch',
   {timeout:120000}, async t=>{

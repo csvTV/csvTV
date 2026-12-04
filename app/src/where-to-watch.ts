@@ -44,7 +44,7 @@ export function mountWhereToWatchScreen(root: HTMLElement, ctx: ScreenContext, i
   page.className = 'where-to-watch';
   page.innerHTML = `<h1>Where to watch</h1><header class="watch-show">
     <div class="watch-show-title"><strong></strong></div>
-    <label class="view-choice"><select aria-label="Watch region"></select></label></header>
+    <select class="watch-region" aria-label="Watch region"><option value="" disabled hidden>Country</option></select></header>
     <div class="watch-status"></div><div class="watch-groups"></div>
     <footer><span>Availability data from JustWatch</span><a target="_blank" rel="noopener noreferrer">View on TMDB ↗</a></footer>`;
   const titleHost = page.querySelector<HTMLElement>('.watch-show-title')!;
@@ -58,17 +58,15 @@ export function mountWhereToWatchScreen(root: HTMLElement, ctx: ScreenContext, i
     const option = doc.createElement('option');
     option.value = country.code; option.textContent = country.label; select.append(option);
   }
-  select.selectedIndex = -1; select.disabled = true; link.hidden = true;
+  select.value = ''; link.hidden = true;
   root.replaceChildren(page);
   renderTmdbState(status,'loading');
-  let closed = false, localRegion: string | undefined, saving = false;
-  let selection = 0;
+  let closed = false, localRegion: string | undefined;
+  let reading = 0, selection = 0, writes = 0;
   let previous = '';
   const actions = { onSettings:() => ctx.go({page:'settings'}), canAccessKeys:ctx.canAccessKeys,
-    onRetry:() => { void ctx.run(()=>source.refresh(undefined,true,localRegion)); } };
+    onRetry:() => { void ctx.run(()=>refresh(true)); } };
   const source = watchAvailability(ctx,id,(region,view) => {
-    select.disabled = saving;
-    select.value = region;
     if (!view) return;
     const regional: WatchRegionOffers | undefined = view.value?.[region];
     const artwork = watchProviderArtwork(view.value ?? undefined);
@@ -102,20 +100,33 @@ export function mountWhereToWatchScreen(root: HTMLElement, ctx: ScreenContext, i
       status.append(note);
     }
   });
+  async function refresh(force = false) {
+    const ticket = ++reading;
+    const code = localRegion ?? await ctx.watchRegion();
+    if (closed || ticket !== reading) return;
+    if (select.value !== code) select.value = code;
+    source.select(code);
+    await source.refresh(undefined,force,code);
+  }
   select.onchange = () => {
     const code = select.value;
-    if (closed || saving || !code) return;
-    localRegion = code; source.select(code);
+    if (closed || !code) return;
+    localRegion = code;
     const choice = ++selection;
+    void ctx.run(() => refresh());
     if (service.store.role !== 'writer') return;
-    saving = true; select.disabled = true;
     void ctx.run(async () => {
+      if (closed || choice !== selection || service.store.role !== 'writer') return;
+      writes++;
       try {
-        if (!closed && choice === selection && service.store.role === 'writer') await ctx.setWatchRegion(code);
-      }
-      finally {
-        saving = false; localRegion = undefined;
-        if (!closed) { select.disabled = false; await source.refresh(); }
+        await ctx.setWatchRegion(code);
+      } catch (error) {
+        if (choice === selection) throw error;
+      } finally {
+        if (--writes === 0 && !closed && service.store.role === 'writer') {
+          localRegion = undefined;
+          await refresh();
+        }
       }
     });
   };
@@ -127,10 +138,10 @@ export function mountWhereToWatchScreen(root: HTMLElement, ctx: ScreenContext, i
     title.textContent = show.value?.show || recordedShowTitle((await service.store.tmdbRows(id,false)).tables) || 'Show ' + id;
     if (!closed && show.value?.posterPath) titleHost.prepend(poster(doc,show.value,images?.value ?? null));
   }
-  return {ready:Promise.all([identity(),source.refresh()]).then(()=>{}),
+  return {ready:Promise.all([identity(),refresh()]).then(()=>{}),
     refresh() {
-      if (!saving && service.store.role === 'writer') localRegion = undefined;
-      return source.refresh(undefined,false,localRegion);
+      if (!writes && service.store.role === 'writer') localRegion = undefined;
+      return refresh();
     },
     dispose() { closed = true; source.dispose(); page.remove(); }};
 }
