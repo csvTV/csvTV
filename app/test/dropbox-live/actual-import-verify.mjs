@@ -132,7 +132,7 @@ export async function verifyRecordScreens(page,record) {
   await screenCheck(page,(ids)=>{
     const page=document.querySelector('.watchlist-screen');
     if(!page)return false;
-    const links=[...page.querySelectorAll('[data-section="upcoming"] .watch-rows a,[data-section="available"] .watch-rows a')]
+    const links=[...page.querySelectorAll('[data-section="upcoming"] .watch-row-show,[data-section="available"] .watch-row-show')]
       .map(a=>a.getAttribute('href')).sort();
     return links.length===ids.length && links.every((value,i)=>value===ids[i]);
   },visible.filter(row=>row.list==='Watchlist').map(row=>'#/show/'+row.show_id).sort(),'Watchlist did not show the expected members.');

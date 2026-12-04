@@ -323,7 +323,7 @@ test('an announced empty native season returns a caught-up show to Watchlist and
   assert.equal(shown[7][0],'8');assert.match(shown[7][1],/Signal 32/);
   await browser.navigate(origin+'/tracker/#/watchlist');
   await browser.waitFor('document.querySelector("[data-section=more-to-watch] .watch-lead")?.textContent==="No shows with more to watch."');
-  const upcoming=await browser.evaluate('Array.from(document.querySelectorAll("[data-section=upcoming] .watch-rows a"),a=>({href:a.hash,text:a.textContent,dated:!!a.querySelector("time")}))');
+  const upcoming=await browser.evaluate('Array.from(document.querySelectorAll("[data-section=upcoming] .watch-row-show"),a=>({href:a.hash,text:a.closest("li").textContent,dated:!!a.closest("li").querySelector("time")}))');
   assert.equal(upcoming.length,1);
   assert.equal(upcoming[0].href,'#/show/'+id);
   assert.match(upcoming[0].text,/TMDB Season 2 · No date announced/);

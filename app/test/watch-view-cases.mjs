@@ -61,7 +61,7 @@ async function exercise(fixture, body, width = 320) {
     const saved = [], routes = [];
     let pending;
     const watch = new WatchActions(service, async () => false, () => {}, () => {});
-    const context = { service, watch, go: route => routes.push(route), saveView: state => saved.push(state),
+    const context = { service, watch, watchRegion: async () => 'US', go: route => routes.push(route), saveView: state => saved.push(state),
       run(action) { pending = action(); return pending; } };
     async function open(sort) {
       screen?.dispose();
@@ -70,7 +70,7 @@ async function exercise(fixture, body, width = 320) {
     }
     await open();
     const find = (selector, host = root) => host.querySelector(selector);
-    const ids = (host = root) => Array.from(host.querySelectorAll('.watch-rows a'), link => Number(link.hash.split('/').at(-1))).join(',');
+    const ids = (host = root) => Array.from(host.querySelectorAll('.watch-row-show'), link => Number(link.hash.split('/').at(-1))).join(',');
     const link = (id, host = root) => find('a[href="#/show/' + id + '"]',host);
     const refresh = () => screen.refresh();
     async function commit(patch) {
@@ -177,7 +177,8 @@ export async function watchViewCases(run) {
     };
     for (const width of [320,1080]) await exercise(fixture,async ({root,doc,frame,find,link,open,refresh,toggleDensity}) => {
       const rect = element => element.getBoundingClientRect();
-      const normal = rect(link(50)).height;
+      const card = id => link(id).closest('li');
+      const normal = rect(card(50)).height;
       function rowsFit() {
         for (const section of root.querySelectorAll('[data-section]')) {
           const [first,second] = Array.from(section.querySelectorAll('.watch-rows li'), rect);
@@ -187,36 +188,36 @@ export async function watchViewCases(run) {
       }
       rowsFit();
       const button = find('.watch-density');
-      check(button.getAttribute('aria-pressed') === 'false' && rect(find('.tv-poster',link(50))).width > 0,
+      check(button.getAttribute('aria-pressed') === 'false' && rect(find('.tv-poster',card(50))).width > 0,
         'The default Watchlist lost its posters');
       button.focus();
       await toggleDensity();
       rowsFit();
       check(button.getAttribute('aria-pressed') === 'true' && doc.activeElement === button, 'Compact toggle state or focus was lost');
       for (const id of [50,51]) {
-        const row = link(id);
+        const row = card(id);
         const height = rect(row).height;
         check(height >= 44 && height <= normal - 14 && rect(find('.tv-poster',row)).width === 0, 'Compact row was not shorter');
         check(rect(find('[data-watchlist-remove="'+id+'"]')).height >= 44, 'Shrinking the row shrank its remove target');
       }
-      check(link(50).textContent.includes('3 aired episodes to watch') && find('time',link(51)).dateTime === '2026-12-01',
+      check(card(50).textContent.includes('3 aired episodes to watch') && find('time',card(51)).dateTime === '2026-12-01',
         'Compact Watchlist dropped the episode count or air date');
-      const moreRow = link(54,find('[data-section=more-to-watch]'));
+      const moreRow = card(54);
       check(root.querySelectorAll('.watch-density').length === 1 && rect(moreRow).height < normal &&
-        moreRow.textContent.includes('1 of 3 aired episodes') && moreRow.textContent.endsWith('2 left'),
+        moreRow.textContent.includes('1 of 3 aired episodes') && find('.watch-row-end',moreRow).textContent === '2 left',
         'More to watch lost the shared density or progress');
       const drop = find('[data-more-drop="54"]');
-      check(drop.parentNode === moreRow.parentNode && !moreRow.contains(drop) && rect(drop).height >= 44 &&
+      check(drop.closest('li') === moreRow && !link(54).contains(drop) && rect(drop).height >= 44 &&
         drop.getAttribute('aria-label') === 'Drop ' + find('strong',moreRow).textContent,
         'Compact More to watch lost the separate labelled Drop target');
-      moreRow.focus();
+      link(54).focus();
       await refresh();
       check(doc.activeElement === link(54,find('[data-section=more-to-watch]')),
         'Refreshing lost the focused More to watch show');
       check(doc.documentElement.scrollWidth <= frame.clientWidth, 'The controls overflowed at ' + width);
       await toggleDensity();
       await open();
-      check(find('.watch-density').getAttribute('aria-pressed') === 'false' && rect(link(50)).height === normal,
+      check(find('.watch-density').getAttribute('aria-pressed') === 'false' && rect(card(50)).height === normal,
         'Returning to Watchlist did not restore comfortable rows');
     },width);
   });
@@ -258,12 +259,12 @@ export async function watchViewCases(run) {
       const section = find('[data-section=more-to-watch]');
       check(ids(section) === '3,2,1', 'Fewest left and title ties: ' + ids(section));
       check(find('.watch-lead',section).textContent === '3 shows with aired episodes you have not marked', 'Wrong count');
-      check(link(1).textContent.includes('1 of 3 aired episodes') && link(1).textContent.endsWith('2 left'), 'Specials, future marks or repeat plays changed counts');
-      const line = find('progress', link(1));
+      check(find('.watch-row-detail',link(1).closest('li')).textContent.includes('1 of 3 aired episodes') && find('.watch-row-end',link(1).closest('li')).textContent === '2 left', 'Specials, future marks or repeat plays changed counts');
+      const line = find('progress', link(1).closest('li'));
       check(line.max === 3 && line.value === 1, 'Progress fraction');
       check(find('strong', link(1)).textContent === 'Amber <em>Archive</em>' && !find('em'), 'With no key the literal filed title must win over the cached name');
       check(find('.tv-note').textContent === '2 shows omitted because their title data is unavailable.', 'Wrong omitted pool');
-      check(doc.documentElement.scrollWidth <= frame.clientWidth && link(1).getBoundingClientRect().height >= 44, 'Phone sizing');
+      check(doc.documentElement.scrollWidth <= frame.clientWidth && link(1).closest('li').getBoundingClientRect().height >= 44, 'Phone sizing');
       check(find('select.sort-trigger').getBoundingClientRect().height >= 44, 'Phone sort target');
       link(2).click();
       check(routes.length === 1 && routes[0].page === 'show' && routes[0].id === 2, 'Row did not open the show');
@@ -273,12 +274,12 @@ export async function watchViewCases(run) {
     exercise(more, async ({ doc, find, ids, link, saved, open, commit, refresh }) => {
       const moreSection = () => find('[data-section=more-to-watch]');
       const trigger = find('.sort-trigger');
-      const before = link(2,moreSection()), progress = before.querySelector('progress');
+      const before = link(2,moreSection()), progress = before.closest('li').querySelector('progress');
       check(trigger.tagName === 'SELECT' && trigger.value === 'left' &&
         [...trigger.options].map(option=>option.text).join('|') === 'Fewest episodes left|Title, A to Z', 'Native sort choices');
       trigger.focus(); trigger.value = 'title'; trigger.dispatchEvent(new Event('change',{bubbles:true}));
       check(!find('dialog') && doc.activeElement === trigger && saved.at(-1).moreSort === 'title' && ids(moreSection()) === '1,3,2', 'Title sort or focus');
-      check(link(2,moreSection()) === before && before.querySelector('progress') === progress, 'Sorting rebuilt the existing show or progress control');
+      check(link(2,moreSection()) === before && before.closest('li').querySelector('progress') === progress, 'Sorting rebuilt the existing show or progress control');
       await open(saved.at(-1).moreSort);
       check(ids(moreSection()) === '1,3,2' && find('.sort-trigger').value === 'title', 'Return lost selected sort');
       link(2).focus();
@@ -311,11 +312,11 @@ export async function watchViewCases(run) {
       check(!link(29) && ids(find('[data-section="upcoming"]')) === '30,24,32,35' && ids(find('[data-section="available"]')) === '26,25,23' &&
         ids(find('[data-section=more-to-watch]')) === '22,27,21',
         'Unexpected membership or ordering: ' + ids());
-      check(link(30).textContent.includes('S1 E1') && link(30).lastElementChild.dateTime === '2026-12-02' &&
-        link(30).textContent.endsWith('2 Dec 2026'), 'Announced episode or date missing');
-      check(link(25).textContent.endsWith('3 aired episodes to watch') && !find('time', link(25)), 'The published episode and both older episodes should count without a stale date');
-      check(link(32).textContent.endsWith('Schedule unavailable'), 'Uncached followed show lacked its schedule state');
-      check(!find('time',link(35)), 'An undated new season displayed a made-up premiere date');
+      check(find('.watch-row-detail',link(30).closest('li')).textContent.includes('S1 E1') && find('time',link(30).closest('li')).dateTime === '2026-12-02' &&
+        find('time',link(30).closest('li')).textContent === '2 Dec 2026', 'Announced episode or date missing');
+      check(find('.watch-row-detail',link(25).closest('li')).textContent === '3 aired episodes to watch' && !find('time', link(25).closest('li')), 'The published episode and both older episodes should count without a stale date');
+      check(find('.watch-row-detail',link(32).closest('li')).textContent === 'Schedule unavailable', 'Uncached followed show lacked its schedule state');
+      check(!find('time',link(35).closest('li')), 'An undated new season displayed a made-up premiere date');
       check(doc.documentElement.scrollWidth <= frame.clientWidth, 'Upcoming overflowed at 320px');
       link(23).click();
       check(routes.at(-1)?.id === 23, 'Upcoming row navigation');
@@ -327,7 +328,7 @@ export async function watchViewCases(run) {
       shows: [41,42].map((id,i) => ({...show(id,['Daybreak','Long Weekend'][i],0,'2026-11-19'),firstAirDate:'2026-11-19'})),
       tables: { lists: [member(41, 'Following upcoming'), member(42, 'Watchlist')] },
     }, async ({ doc, find, link, ids, refresh, setDay, commit, remove, undo }) => {
-      check(ids(find('[data-section="upcoming"]')) === '41,42' && find('time', link(41)).dateTime === '2026-11-19', 'Tomorrow’s episode was not upcoming');
+      check(ids(find('[data-section="upcoming"]')) === '41,42' && find('time', link(41).closest('li')).dateTime === '2026-11-19', 'Tomorrow’s episode was not upcoming');
       await remove(41);
       check(ids() === '42' && doc.activeElement === find('[data-watchlist-remove="42"]'), 'Removing a row lost the remaining show or keyboard focus');
       await undo();

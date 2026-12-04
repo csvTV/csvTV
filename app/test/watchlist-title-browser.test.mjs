@@ -22,18 +22,18 @@ test('Watchlist titles respond to mouse hover and taps while touch scrolling lea
   await browser.send('Emulation.setDeviceMetricsOverride',{width:390,height:800,deviceScaleFactor:1,mobile:false});
   await linkFixture(browser,origin);
   await browser.navigate(origin+'/tracker/#/watchlist');
-  const selector = '.watch-rows a[href="#/show/16"]';
+  const selector = '.watch-row-show[href="#/show/16"]';
   const link = 'document.querySelector('+JSON.stringify(selector)+')';
   const title = link+'.querySelector("strong")';
   const underlined = '['+link+','+title+'].some(node => getComputedStyle(node).textDecorationLine.includes("underline"))';
-  await browser.waitFor('document.querySelectorAll("[data-section=upcoming] .watch-rows a").length === 32 && document.querySelector(".sync-state")?.dataset.synced === "true"');
+  await browser.waitFor('document.querySelectorAll("[data-section=upcoming] .watch-row-show").length === 32 && document.querySelector(".sync-state")?.dataset.synced === "true"');
   async function pointAtTitle() {
     return browser.evaluate(`(async () => {
       const title = ${title};
       title.scrollIntoView({block:'center',behavior:'instant'});
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const box = title.getBoundingClientRect(), x = box.left + 5, y = box.top + box.height/2;
-      if (!title.contains(document.elementFromPoint(x,y))) throw Error('Show title is covered');
+      if (!title.closest('a').contains(document.elementFromPoint(x,y))) throw Error('Show title is covered');
       return {x,y};
     })()`);
   }
@@ -49,7 +49,7 @@ test('Watchlist titles respond to mouse hover and taps while touch scrolling lea
   }
   await browser.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await browser.waitFor('scrollY > '+(scrollStart+50),'the finger scrolls while the mouse stays still');
-  const other = 'document.querySelector(\'.watch-rows a:hover:not([href="#/show/16"])\')';
+  const other = 'document.querySelector(\'.watch-row-show:hover:not([href="#/show/16"])\')';
   await browser.waitFor(other,'another Watchlist row moves under the stationary mouse');
   const otherDecoration = 'getComputedStyle('+other+'.querySelector("strong")).textDecorationLine';
   assert.equal(await browser.evaluate(otherDecoration),'none','touch scrolling underlined the new row under the stationary mouse');

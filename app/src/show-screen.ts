@@ -20,7 +20,7 @@ import { cacheOnlyView, type MetadataView } from './tmdb-service.ts';
 import { openSeasonOrderEditor } from './season-order-editor.ts';
 import { openWatchCountEditor } from './watch-count-editor.ts';
 import { watchEditRunner } from './notices.ts';
-import { showStreamingLink } from './where-to-watch.ts';
+import { showStreamingLink } from './streaming-link.ts';
 
 interface Details {
   show: MetadataView<'show'>;

@@ -43,9 +43,9 @@ test('A caught-up show returns for an announced season and moves to More to watc
     const lead = 'document.querySelector(\'[data-section="more-to-watch"] .watch-lead\')?.textContent';
     await browser.waitFor(lead+' && '+lead+' !== "Loading…"');
     const ids = selector => browser.evaluate('Array.from(document.querySelectorAll('+JSON.stringify(selector)+'),a=>a.hash)');
-    assert.deepEqual(await ids('.watchlist-screen [data-section="upcoming"] a'),upcoming);
-    assert.deepEqual(await ids('.watchlist-screen [data-section="available"] a,.watchlist-screen [data-pending-schedule] a'),[]);
-    assert.deepEqual(await ids('[data-section="more-to-watch"] a'),more);
+    assert.deepEqual(await ids('.watchlist-screen [data-section="upcoming"] .watch-row-show'),upcoming);
+    assert.deepEqual(await ids('.watchlist-screen [data-section="available"] .watch-row-show,.watchlist-screen [data-pending-schedule] a'),[]);
+    assert.deepEqual(await ids('[data-section="more-to-watch"] .watch-row-show'),more);
     if (upcoming.length) assert.equal(await browser.evaluate('document.querySelector("[data-section=upcoming] time")?.dateTime'),premiere);
     if (more.length) assert.equal(await browser.evaluate('document.querySelector(".more-watch-rows .watch-row-end").textContent'),'1 left');
     await visit('home');
@@ -92,11 +92,11 @@ test('A caught-up show returns for an announced season and moves to More to watc
   async function hideReturn() {
     await visit('watchlist');
     await browser.click('[data-watchlist-remove="45"]');
-    await browser.waitFor('!document.querySelector(\'[data-section="upcoming"] a\') && document.querySelector(".undo-bar:not([hidden]) [data-undo]")');
+    await browser.waitFor('!document.querySelector(\'[data-section="upcoming"] .watch-row-show\') && document.querySelector(".undo-bar:not([hidden]) [data-undo]")');
   }
   await hideReturn();
   await browser.click('.undo-bar [data-undo]');
-  await browser.waitFor('document.querySelector(\'[data-section="upcoming"] a\')');
+  await browser.waitFor('document.querySelector(\'[data-section="upcoming"] .watch-row-show\')');
   await checkQueues('upcoming');
   await hideReturn();
   await visit('settings'); await browser.waitFor(synced);

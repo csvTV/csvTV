@@ -26,7 +26,7 @@ Track TV and anime episodes, rewatches, ratings and lists. Your watch record syn
 1. Sign in to TMDB and copy your **API Read Access Token**. If this is your first time using its API, register for access on that page first. [TMDB API settings](https://www.themoviedb.org/settings/api)
 2. In csvTV, open **Settings** and select **Add key** beside **TMDB key**. Paste the token and select **Save**. You can now search for shows and mark episodes watched.
 
-On a show, select the streaming icons or **Where to watch** to see offers in your region. Each streaming service gets one icon. Open the list to see whether you can subscribe directly or through an add-on such as Prime Video Channels. Availability comes from JustWatch via TMDB.
+On your Watchlist, select the streaming icons beside a show's date or episode count to see where it streams in your region. You can also open **Where to watch** from the show page. Each service gets one icon, with direct subscriptions and channel add-ons grouped together. Availability comes from JustWatch via TMDB.
 
 ## 5. Optional ratings and imports
 

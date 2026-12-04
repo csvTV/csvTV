@@ -7,6 +7,7 @@ import { poster } from './poster.ts';
 import { compareTitles, readOverview, watchlistNextEpisode, watchlistSections, watchlistUpcomingDate, type OverviewShow } from './record-overview.ts';
 import type { Screen, ScreenContext } from './screen-context.ts';
 import { renderOmittedShows } from './tmdb-settings.ts';
+import { watchlistStreaming } from './watchlist-streaming.ts';
 
 type MoreSort = 'left' | 'title';
 type Overview = Awaited<ReturnType<typeof readOverview>>;
@@ -43,6 +44,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
   const header = doc.createElement('header');
   header.className = 'screen-heading';
   const density = compactControl(page,ctx);
+  const streaming = watchlistStreaming(doc,ctx);
   let data: Overview | undefined;
   let generation = 0;
   let work: AbortController | undefined;
@@ -81,9 +83,10 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
   page.append(header,lead,results,more);
   root.replaceChildren(page);
 
-  function showRow(show: Pick<OverviewShow,'id'|'title'|'posterPath'>, config: Overview['config']) {
+  function showRow(show: Pick<OverviewShow,'id'|'title'|'posterPath'>, config: Overview['config'], section?:string) {
     const item = doc.createElement('li');
     const link = doc.createElement('a');
+    link.className = 'watch-row-show';
     link.href = '#/show/' + show.id;
     link.onclick = event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -94,11 +97,19 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     text.className = 'watch-row-text';
     const name = doc.createElement('strong');
     name.textContent = show.title;
+    link.append(name);
     const detail = doc.createElement('span');
-    text.append(name, detail);
-    link.append(poster(doc, show, config), text);
-    item.append(link);
-    return { item, link, text, detail };
+    detail.className = 'watch-row-detail';
+    const meta = doc.createElement('span');
+    meta.className = 'watch-row-meta';
+    meta.append(detail);
+    const top = doc.createElement('span');
+    top.className = 'watch-row-title';
+    top.append(link);
+    text.append(top,meta);
+    item.append(poster(doc, show, config),text);
+    if (section) streaming.track(section,show.id,show.title,item,meta);
+    return { item, top, text, detail };
   }
 
   function moreRows(overview: Overview, sortOnly: boolean) {
@@ -120,7 +131,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     moreItems.clear();
     const items = doc.createDocumentFragment();
     for (const show of shows) {
-      const { item, link, text, detail } = showRow(show, overview.config);
+      const { item, top, text, detail } = showRow(show, overview.config,'more');
       const { aired, watchedAired } = show.progress;
       detail.textContent = watchedAired + ' of ' + aired + (aired === 1 ? ' aired episode' : ' aired episodes');
       const line = doc.createElement('progress');
@@ -131,7 +142,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
       const left = doc.createElement('span');
       left.className = 'watch-row-end';
       left.textContent = episodesLeft(show) + ' left';
-      link.append(left);
+      top.append(left);
       item.append(removeButton(show,true));
       items.append(item);
       moreItems.set(show.id,item);
@@ -151,7 +162,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
       const list = doc.createElement('ul');
       list.className = 'watch-rows';
       for (const show of groups[group]) {
-        const row = showRow(show, overview.config);
+        const row = showRow(show, overview.config,group);
         const metadata = show.metadata;
         const next = watchlistNextEpisode(show);
         const nextLabel = next ? (next.nativeNumbering ? 'TMDB ' : '') + 'S' + next.season + ' E' + next.episode : '';
@@ -175,10 +186,9 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
           }
           if (date) {
             const time = doc.createElement('time');
-            time.className = 'watch-row-end';
             time.dateTime = date;
             time.textContent = calendarDate(date);
-            row.link.append(time);
+            row.detail.append(' · ',time);
           }
         }
         row.item.append(removeButton(show,false,!!show.progress.returningSeason));
@@ -271,6 +281,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
       watchlistRows(overview);
     }
     moreRows(overview,sortOnly);
+    if (!sortOnly) streaming.finish();
     if (!sortOnly) {
       const omitted = { unfetched: [] as number[], missing: [] as number[] };
       for (const show of overview.shows) {
@@ -323,6 +334,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     dispose() {
       disposed = true; generation++; work?.abort(); preference.dispose();
       density.dispose();
+      streaming.dispose();
       search.dispose();
       edits.retire();
       ctx.service.store.removeEventListener('rolechange',roleChanged);

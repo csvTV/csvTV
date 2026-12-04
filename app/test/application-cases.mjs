@@ -905,7 +905,7 @@ export async function discoveryApplicationCases(run) {
         before === (await store.snapshot()).revision, 'Midnight altered the record or lost the Watchlist show');
       clock += 200 * 86_400_000;
       await store.purgeTmdb(clock);
-      await until(() => q('.watchlist-screen .watch-row-text')?.textContent.includes('Schedule unavailable'), 'Expired metadata was still shown');
+      await until(() => q('.watchlist-screen .watch-row-detail')?.textContent.includes('Schedule unavailable'), 'Expired metadata was still shown');
       const projection = await readOverview(service);
       check(projection.shows.length === 1 && projection.shows[0].lists.includes('Watchlist'), 'Cache eviction removed the personal record');
     }, { lists: [{ show_id: 45, show: title.name, list: 'Watchlist' }] }, ({ env, win }) => {
