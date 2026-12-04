@@ -1,8 +1,9 @@
 import type {LibraryPreferences} from './library-screen.ts';
+import type {WatchlistPreferences} from './watch-views.ts';
 import type {DeviceStore,RatingRecordIdentity} from './storage.ts';
 import {createVisitDraft} from './navigation-draft.ts';
 
-export type VisitValue = LibraryPreferences | {page:'watchlist';moreSort:'left'|'title'} | {page:'lists';name:string};
+export type VisitValue = LibraryPreferences | ({page:'watchlist'} & WatchlistPreferences) | {page:'lists';name:string};
 export interface StoredVisits extends RatingRecordIdentity {
   entries:{id:string;value?:VisitValue;units:number;sequence:number}[];
 }

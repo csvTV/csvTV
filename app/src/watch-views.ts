@@ -5,18 +5,29 @@ import { watchEditRunner } from './notices.ts';
 import { listSearch } from './list-search.ts';
 import { poster } from './poster.ts';
 import { compareTitles, readOverview, watchlistNextEpisode, watchlistSections, watchlistUpcomingDate, type OverviewShow } from './record-overview.ts';
-import type { Screen, ScreenContext } from './screen-context.ts';
+import { captureRowPosition, restoreRowPosition, validRowPosition, type RowPosition } from './row-position.ts';
+import type { Route, Screen, ScreenContext } from './screen-context.ts';
 import { renderOmittedShows } from './tmdb-settings.ts';
 import { watchlistStreaming } from './watchlist-streaming.ts';
 
 type MoreSort = 'left' | 'title';
+interface WatchlistPosition extends RowPosition {
+  section?: string;
+  destination:'where-to-watch'|'show';
+}
+export interface WatchlistPreferences { moreSort:MoreSort; position?:WatchlistPosition }
 type Overview = Awaited<ReturnType<typeof readOverview>>;
 const sortChoices = [{ value: 'left', label: 'Fewest episodes left' }, { value: 'title', label: 'Title, A to Z' }];
 
 function episodesLeft(show: OverviewShow) { return show.progress.aired - show.progress.watchedAired; }
 
-export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort: MoreSort = 'left', section?: 'more-to-watch'): Screen {
+export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort: MoreSort = 'left', section?: 'more-to-watch',
+    saved?:WatchlistPosition, previous?:Route): Screen {
   const doc = root.ownerDocument;
+  const win = doc.defaultView!;
+  let position = saved && (previous?.page === 'show' || previous?.page === 'where-to-watch') &&
+    saved.destination === previous.page && validRowPosition(saved,previous.id) ? saved : undefined;
+  if (position) section = undefined;
   const edits = watchEditRunner(ctx);
   const page = doc.createElement('div');
   page.className = 'watch-view watchlist-screen';
@@ -37,14 +48,14 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
   moreLead.className = 'watch-lead';
   const moreList = doc.createElement('ul');
   moreList.className = 'watch-rows more-watch-rows';
-  const moreItems = new Map<number,HTMLLIElement>();
+  const rowContents = new WeakMap<HTMLLIElement,string>();
   const pendingEdits = new Set<number>();
   const note = doc.createElement('p');
   note.className = 'tv-note';
   const header = doc.createElement('header');
   header.className = 'screen-heading';
   const density = compactControl(page,ctx);
-  const streaming = watchlistStreaming(doc,ctx);
+  const streaming = watchlistStreaming(doc,ctx,schedulePosition);
   let data: Overview | undefined;
   let generation = 0;
   let work: AbortController | undefined;
@@ -83,8 +94,57 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
   page.append(header,lead,results,more);
   root.replaceChildren(page);
 
+  // Capture the originating tile before either its show or provider link navigates.
+  page.addEventListener('click',event => {
+    if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const link = (event.target as Element).closest('.watch-row-streaming,.watch-row-show');
+    const row = link?.closest<HTMLLIElement>('li[data-watch-row]');
+    if (!row || !link) return;
+    ctx.saveView({moreSort:sort,position:{...captureRowPosition(win,Number(row.dataset.watchRow),row,link),
+      destination:link.classList.contains('watch-row-streaming') ? 'where-to-watch' : 'show',
+      section:row.closest<HTMLElement>('section[data-section]')?.dataset.section}});
+  },true);
+
+  const scrollEvents = new AbortController();
+  let restoredY:number|undefined, frame:number|undefined;
+  const resize = position && win.ResizeObserver ? new win.ResizeObserver(schedulePosition) : undefined;
+  function stopRestoring() {
+    position = undefined;
+    scrollEvents.abort();
+    resize?.disconnect();
+    if (frame !== undefined) win.cancelAnimationFrame(frame);
+    frame = undefined;
+  }
+  if (position) {
+    const options = {capture:true,passive:true,signal:scrollEvents.signal};
+    for (const event of ['pointerdown','touchstart','wheel','keydown']) win.addEventListener(event,stopRestoring,options);
+    win.addEventListener('scroll',() => {
+      if (restoredY !== undefined && Math.abs(win.scrollY-restoredY) > 1) stopRestoring();
+    },options);
+    resize?.observe(page);
+  }
+  function schedulePosition() {
+    if (!position || !data || frame !== undefined) return;
+    frame = win.requestAnimationFrame(() => { frame = undefined; restorePosition(); });
+  }
+  function restorePosition() {
+    if (!position) return;
+    const rows = page.querySelectorAll<HTMLElement>('[data-watch-row="' + position.id + '"]');
+    const row = Array.from(rows).find(item => item.closest<HTMLElement>('section[data-section]')?.dataset.section === position!.section) ?? rows[0];
+    restoreRowPosition(win,position,row);
+    if (!row) { stopRestoring(); return; }
+    restoredY = win.scrollY;
+    const show = row.querySelector<HTMLAnchorElement>('.watch-row-show');
+    if (position.keyboard && (doc.activeElement === root || doc.activeElement === show) &&
+        !doc.documentElement.hasAttribute('data-touch-input')) {
+      const source = position.destination === 'where-to-watch' && row.querySelector<HTMLAnchorElement>('.watch-row-streaming');
+      (source || show)?.focus({preventScroll:true});
+    }
+  }
+
   function showRow(show: Pick<OverviewShow,'id'|'title'|'posterPath'>, config: Overview['config'], section?:string) {
     const item = doc.createElement('li');
+    item.dataset.watchRow = String(show.id);
     const link = doc.createElement('a');
     link.className = 'watch-row-show';
     link.href = '#/show/' + show.id;
@@ -112,25 +172,38 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     return { item, top, text, detail };
   }
 
-  function moreRows(overview: Overview, sortOnly: boolean) {
+  function updateRows(list:HTMLUListElement, shows:OverviewShow[], config:Overview['config'],
+      details:(show:OverviewShow)=>unknown, build:(show:OverviewShow)=>HTMLLIElement) {
+    const existing = new Map(Array.from(list.children, child => {
+      const item = child as HTMLLIElement;
+      return [Number(item.dataset.watchRow),item] as const;
+    }));
+    const wanted = new Set(shows.map(show => show.id));
+    for (const [id,item] of existing) if (!wanted.has(id)) item.remove();
+    let position = list.firstElementChild;
+    const artwork = config && [config.secureBaseUrl,config.posterSizes];
+    for (const show of shows) {
+      const contents = JSON.stringify([show.title,show.posterPath,artwork,ctx.service.store.role,details(show)]);
+      let item = existing.get(show.id);
+      if (!item || rowContents.get(item) !== contents) {
+        if (item && item === position) position = item.nextElementSibling;
+        item?.remove();
+        item = build(show);
+        rowContents.set(item,contents);
+      }
+      if (item !== position) list.insertBefore(item,position);
+      position = item.nextElementSibling;
+    }
+  }
+
+  function moreRows(overview: Overview) {
     const shows = overview.shows.filter(show => show.progress.moreToWatch);
     shows.sort((a, b) => (sort === 'left' ? episodesLeft(a) - episodesLeft(b) : 0) || compareTitles(a, b));
     moreLead.textContent = shows.length ? shows.length + (shows.length === 1 ? ' show' : ' shows') +
       ' with aired episodes you have not marked' : 'No shows with more to watch.';
     control.root.hidden = shows.length === 0;
     control.display(sortChoices,sort);
-    if (sortOnly) {
-      let position = moreList.firstElementChild;
-      for (const show of shows) {
-        const item = moreItems.get(show.id)!;
-        if (item !== position) moreList.insertBefore(item,position);
-        position = item.nextElementSibling;
-      }
-      return;
-    }
-    moreItems.clear();
-    const items = doc.createDocumentFragment();
-    for (const show of shows) {
+    updateRows(moreList,shows,overview.config,show=>[show.progress.aired,show.progress.watchedAired],show=>{
       const { item, top, text, detail } = showRow(show, overview.config,'more');
       const { aired, watchedAired } = show.progress;
       detail.textContent = watchedAired + ' of ' + aired + (aired === 1 ? ' aired episode' : ' aired episodes');
@@ -144,24 +217,28 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
       left.textContent = episodesLeft(show) + ' left';
       top.append(left);
       item.append(removeButton(show,true));
-      items.append(item);
-      moreItems.set(show.id,item);
-    }
-    moreList.replaceChildren(items);
+      return item;
+    });
   }
 
   function watchlistRows(overview: Overview) {
     const groups = watchlistSections(overview.shows, overview.today);
-    const sections = doc.createDocumentFragment();
     for (const group of ['upcoming','available'] as const) {
-      if (!groups[group].length) continue;
-      const section = doc.createElement('section');
-      section.dataset.section = group;
-      const label = doc.createElement('h2');
-      label.textContent = group === 'upcoming' ? 'Upcoming' : 'Available to watch';
-      const list = doc.createElement('ul');
-      list.className = 'watch-rows';
-      for (const show of groups[group]) {
+      let section = results.querySelector<HTMLElement>('section[data-section="' + group + '"]');
+      if (!groups[group].length) { section?.remove(); continue; }
+      if (!section) {
+        section = doc.createElement('section');
+        section.dataset.section = group;
+        const label = doc.createElement('h2');
+        label.textContent = group === 'upcoming' ? 'Upcoming' : 'Available to watch';
+        const list = doc.createElement('ul');
+        list.className = 'watch-rows';
+        section.append(label,list);
+        results.insertBefore(section,group === 'upcoming' ? results.firstChild : results.querySelector('[data-pending-schedule]'));
+      }
+      const list = section.querySelector('ul')!;
+      updateRows(list,groups[group],overview.config,show=>group === 'available' ? [episodesLeft(show),show.metadata?.status] :
+        [!!show.metadata,show.metadata?.firstAirDate,watchlistNextEpisode(show),show.progress.returningSeason,watchlistUpcomingDate(show,overview.today)],show=>{
         const row = showRow(show, overview.config,group);
         const metadata = show.metadata;
         const next = watchlistNextEpisode(show);
@@ -192,14 +269,12 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
           }
         }
         row.item.append(removeButton(show,false,!!show.progress.returningSeason));
-        list.append(row.item);
-      }
-      section.append(label, list);
-      sections.append(section);
+        return row.item;
+      });
     }
-    lead.hidden = sections.childElementCount > 0;
+    results.querySelector('[data-pending-schedule]')?.remove();
+    lead.hidden = groups.upcoming.length + groups.available.length > 0;
     lead.textContent = lead.hidden ? '' : 'Your Watchlist is empty.';
-    results.replaceChildren(sections);
   }
 
   function removeButton(show: Pick<OverviewShow,'id'|'title'>, drop = false, returningSeason = false) {
@@ -213,8 +288,9 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     const personal = {show_id:show.id,show:show.title};
     if (drop) remove.dataset.moreDrop = String(show.id);
     else remove.dataset.watchlistRemove = String(show.id);
-    const current = () => !disposed && ctx.service.store.role === 'writer' &&
-      (drop ? moreItems.has(show.id) : !!results.querySelector('[data-watchlist-remove="' + show.id + '"]'));
+    const list = drop ? moreList : results;
+    const selector = '[' + (drop ? 'data-more-drop' : 'data-watchlist-remove') + '="' + show.id + '"]';
+    const current = () => !disposed && ctx.service.store.role === 'writer' && !!list.querySelector(selector);
     remove.onclick = () => {
       if (!remove.isConnected || pendingEdits.has(show.id) || !current()) return;
       void edits.run(String(show.id),async () => {
@@ -280,7 +356,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
       search.update('Watchlist',states,ctx.service.store.role === 'writer');
       watchlistRows(overview);
     }
-    moreRows(overview,sortOnly);
+    moreRows(overview);
     if (!sortOnly) streaming.finish();
     if (!sortOnly) {
       const omitted = { unfetched: [] as number[], missing: [] as number[] };
@@ -293,15 +369,16 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
       }
       renderOmittedShows(note, omitted);
     }
-    if (href) {
+    if (href && doc.activeElement !== active) {
       const link = Array.from(focusedList.querySelectorAll('a')).find(item => item.getAttribute('href') === href);
       (link ?? (focusedList === moreList ? moreHeading : heading)).focus({ preventScroll: true });
-    } else if (removed !== undefined) {
+    } else if (removed !== undefined && doc.activeElement !== active) {
       const buttons = Array.from(focusedList.querySelectorAll<HTMLButtonElement>('.list-remove'));
       const next = buttons.find(button => (button.dataset.moreDrop ?? button.dataset.watchlistRemove) === removed) ??
         buttons[Math.min(rowIndex,buttons.length - 1)];
       (next ?? (focusedList === moreList ? moreHeading : heading)).focus({preventScroll:true});
     } else if (active === control.select && control.root.hidden) moreHeading.focus({ preventScroll: true });
+    restorePosition();
   }
 
   async function refresh() {
@@ -333,6 +410,7 @@ export function mountWatchlistScreen(root: HTMLElement, ctx: ScreenContext, sort
     refresh,
     dispose() {
       disposed = true; generation++; work?.abort(); preference.dispose();
+      stopRestoring();
       density.dispose();
       streaming.dispose();
       search.dispose();

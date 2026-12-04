@@ -13,7 +13,14 @@ export async function seedRatedLibrary({withLists = false, showCount = 300, batc
     for (let id=1;id<=showCount;id++) {
       const show = 'Signal Station '+id;
       const seasons = [1,2,3].map(season => ({season,episodeCount:15}));
-      if (withLists && id % 5 === 0) lists.push({show_id:id,show,list:'Watchlist'});
+      // The Watchlist rail shows planned or returning series. These separate
+      // unwatched entries leave the populated Library and Statistics counts intact.
+      if (withLists && id % 5 === 0) {
+        const planned = {show_id:showCount + id,show:'Planned Station '+id};
+        lists.push({...planned,list:'Watchlist'});
+        cache({kind:'show',id:planned.show_id},{...planned,status:'Planned',posterPath:null,firstAirDate:null,
+          genres:[],keywords:[],originCountries:[],networks:[],seasons:[],lastAired:null,nextEpisode:null,nextAirDate:null});
+      }
       if (withLists && id % 4 === 0) lists.push({show_id:id,show,list:'Favorites'});
       ratings.push({show_id:id,show,rating:(id%17+4)/2});
       cache({kind:'show',id},{show_id:id,show,status:'Ended',posterPath:null,firstAirDate:'2013-01-02',genres:[],networks:[],

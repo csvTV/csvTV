@@ -500,6 +500,8 @@ function writeLargeWatchChanges(store: IDBObjectStore, patch: DeviceChanges, fai
 export interface RecordChange {
   /** Exact committed revision for an edit that cannot change the Statistics report. */
   statisticsUnchangedAt?: bigint;
+  /** Only Dropbox receipts or canceled-review markers changed. */
+  onlySyncState?: boolean;
   syncWrite?: boolean;
   tables: TableName[];
   settings: string[] | 'all';
@@ -1911,6 +1913,7 @@ export class DeviceStore extends EventTarget {
     if (localKeys.some(key => key === 'dropboxSession' || key === 'syncAccountId' || key === 'syncAppKey')) this.#dropboxChanged();
     this.#changed({
       statisticsUnchangedAt: syncBookkeeping ? expectedRevision + 1n : undefined,
+      onlySyncState: syncBookkeeping,
       syncWrite: options.syncWrite,
       tables: changedTables,
       settings: patch.replace?.settings ? 'all' : [...new Set([...(patch.remove?.settings ?? []), ...(patch.put?.settings ?? []).map(row => row.setting)])],

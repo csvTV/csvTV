@@ -12,7 +12,7 @@ interface Tile {
 
 /** Keep visible links across Watchlist repaints. An offscreen collection must never
  * compete with the active screen for a whole Watchlist's worth of TMDB requests. */
-export function watchlistStreaming(doc: Document, ctx: ScreenContext) {
+export function watchlistStreaming(doc: Document, ctx: ScreenContext, rowChanged:()=>void) {
   const tiles = new Map<string,Tile>(), observed = new Map<Element,Tile>();
   const nearby = new Set<Tile>(), queue = new Set<Tile>(), running = new Set<Tile>();
   const readContext = () => Promise.all([ctx.watchRegion(),ctx.service.keyStatus()] as const);
@@ -53,11 +53,11 @@ export function watchlistStreaming(doc: Document, ctx: ScreenContext) {
     if (closed || context !== shared || !nearby.has(tile) || !tile.item.isConnected) return;
     tile.preview ??= showStreamingLink(doc,ctx,tile.id,{title:tile.title,display(link) {
       if (link) {
-        if (link.parentElement !== tile.meta) tile.meta.append(link);
+        if (link.parentElement !== tile.meta) { tile.meta.append(link); rowChanged(); }
       } else {
         const previous = tile.preview?.link;
         if (previous === doc.activeElement) tile.item.querySelector<HTMLElement>('.watch-row-show')?.focus({preventScroll:true});
-        previous?.remove();
+        if (previous?.parentElement) { previous.remove(); rowChanged(); }
       }
     }});
     await tile.preview.refresh(key,false,region);
@@ -110,7 +110,6 @@ export function watchlistStreaming(doc: Document, ctx: ScreenContext) {
       observer?.observe(item);
     },
     finish() {
-      context = undefined;
       for (const [key,tile] of tiles) {
         if (!tile.item.isConnected) {
           observer?.unobserve(tile.item);
@@ -119,7 +118,7 @@ export function watchlistStreaming(doc: Document, ctx: ScreenContext) {
         }
       }
       if (!observer) checkViewport();
-      drain();
+      refresh();
     },
     dispose() {
       closed = true;

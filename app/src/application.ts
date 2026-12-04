@@ -289,7 +289,8 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
     cloud.hooks.protect = (table, keys) => watch.protect(table === 'watched' ? keys : [],table === 'lists' ? keys : [],table === 'ratings' ? keys : []);
     const updateStatus = () => {
       if (route.page === 'imdb-ratings' || route.page === 'mal-scores') queueRefresh();
-      const status = [cloud.signedIn, cloud.busy, service.store.role].join('/');
+      // Only the sign-in button uses the busy state on Home, and signed-in users cannot see it.
+      const status = [cloud.signedIn, !cloud.signedIn && cloud.busy, service.store.role].join('/');
       if (status !== lastHomeStatus && route.page === 'home') queueRefresh();
       lastHomeStatus = status;
       for (const label of root.querySelectorAll<HTMLElement>('.sync-state')) {
@@ -325,7 +326,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
     signInDropbox:cloud ? startSignIn : undefined,
     canSignInDropbox:cloud ? () => !cloud.busy && win.navigator.onLine : undefined,
     saveView(state) {
-      if ('moreSort' in state && route.page === 'watchlist') visitHistory.save({page:'watchlist',moreSort:state.moreSort});
+      if ('moreSort' in state && route.page === 'watchlist') visitHistory.save({page:'watchlist',...state});
       else if ('page' in state && state.page === route.page) visitHistory.save(state);
     },
     selectList(name) {
@@ -357,6 +358,11 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
       ++mountId;
       disposeQuestion?.(); watch.clear();
       disposeScreen();
+      // This connection no longer receives account changes or a device erase.
+      notices.clear();
+      content.replaceChildren();
+      content.setAttribute('aria-label','csvTV');
+      doc.title = 'Reload csvTV';
       const reload = doc.createElement('button');
       reload.textContent = 'Reload';
       reload.onclick = () => cloud ? void cloud.reload() : win.location.reload();
@@ -476,7 +482,8 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
             case 'library': return records.prepare(v => v.mountLibraryScreen(content,ctx,saved?.page === 'library' ? saved : undefined,
               !!cloud,previous.page === 'show' ? previous.id : undefined,libraryVisitScope,libraryHistory));
             case 'watchlist': return records.prepare(v => v.mountWatchlistScreen(content,ctx,
-              saved?.page === 'watchlist' && saved.moreSort === 'title' ? 'title' : 'left',next.section));
+              saved?.page === 'watchlist' && saved.moreSort === 'title' ? 'title' : 'left',next.section,
+              saved?.page === 'watchlist' ? saved.position : undefined,previous));
             case 'statistics': return records.prepare(v => v.mountStatisticsScreen(content,ctx,statisticsHistory));
             case 'season': return records.prepare(v => v.mountSeasonScreen(content,ctx,next.id,next.season));
             case 'ratings': return catalog.prepare(v => v.mountRatingsScreen(content,ctx));
@@ -507,15 +514,18 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
         };
         try {
           let mount;
+          // An already loaded screen can still wait for its private history entry.
+          if (visit || typeof prepared !== 'function') {
+            showHeading();
+            if (focus) { content.focus({preventScroll:true}); win.scrollTo(0,0); }
+            focus = false;
+          }
           if (typeof prepared === 'function') mount = prepared;
           else {
             const startup = (win as Window & {csvTVStartup?:{preloadPage?(page:string):void}}).csvTVStartup;
             startup?.preloadPage?.(next.page);
-            showHeading();
-            if (focus) { content.focus({preventScroll:true}); win.scrollTo(0,0); }
             mount = await prepared;
             if (closed || id !== mountId || content.inert) return;
-            focus = false;
           }
           if (visit) saved = await visit;
           if (closed || id !== mountId || content.inert) return;
@@ -626,6 +636,8 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
   }, options);
   service.store.addEventListener('recordchange', event => {
     const change = (event as CustomEvent<RecordChange>).detail;
+    // File receipts update the Dropbox status separately. Browse screens still display the same record.
+    if (change.onlySyncState && (usesOverview() || ['search','show','season','lists','where-to-watch'].includes(route.page))) return;
     const refreshRatings = screen?.refreshRatings;
     if (refreshRatings && change.tables.length === 1 && change.tables[0] === 'ratings' && !change.localKeys.length) {
       void run(refreshRatings);

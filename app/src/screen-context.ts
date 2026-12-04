@@ -4,6 +4,7 @@ import type { ImdbService } from './imdb-service.ts';
 import type { MalService } from './mal-service.ts';
 import type { WatchActions } from './watch-actions.ts';
 import type { LibraryPreferences } from './library-screen.ts';
+import type { WatchlistPreferences } from './watch-views.ts';
 
 export type Route = { page: 'home' | 'settings' | 'imdb-ratings' | 'mal-scores' | 'lists' | 'library' | 'ratings' | 'statistics' | 'export' | 'recovery' | 'hand-merge' | 'trakt-import' | 'anilist-import' }
   | { page: 'watchlist'; section?: 'more-to-watch' }
@@ -34,7 +35,7 @@ export interface ScreenContext {
   go(route: Route, focusTarget?:SettingsFocus): void;
   searchQuery(query: string): void;
   selectList(name: string): void;
-  saveView(state: LibraryPreferences | { moreSort: 'left' | 'title' }): void;
+  saveView(state: LibraryPreferences | WatchlistPreferences): void;
   run(action: () => Promise<void>, signal?: AbortSignal): Promise<void>;
   clearUndo(): void;
   watch: Pick<WatchActions, 'recordGeneration' | 'episode' | 'bulk' | 'setSeasonCount' | 'remove' | 'setRating' | 'setMembership' | 'setDropped' | 'createList' | 'renameList' | 'deleteList'>;

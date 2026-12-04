@@ -139,6 +139,54 @@ test('Watchlist shows regional streaming on the second line in both densities an
   await reveal(120);
   const more=await browser.evaluate(query(row(120)) + '.innerText');
   assert.match(more,/1 of 3 aired episodes/); assert.match(more,/2 left/);
+  // An explicit sort gives this browser entry a saved visit, even in older releases.
+  await browser.evaluate(`(() => {
+    const sort=document.querySelector('[data-section="more-to-watch"] select');
+    sort.value='title';sort.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await browser.waitFor('Boolean(history.state?.csvtvVisit)','Watchlist visit saved');
+  for (const compact of [false,true]) {
+    const hash=compact?'#/watchlist/more-to-watch':'#/watchlist';
+    if (compact) {
+      await browser.navigate(origin+'/'+hash);
+      await browser.waitFor('document.activeElement === document.querySelector("[data-section=more-to-watch] h2")',
+        'a fresh More to watch link opens at its section');
+    }
+    if (await browser.evaluate(query('.watch-density')+'.getAttribute("aria-pressed")')!==String(compact)) await browser.click('.watch-density');
+    await browser.waitFor(query('.watch-density')+'.getAttribute("aria-pressed") === '+JSON.stringify(String(compact)));
+    const id=96, target=row(id);
+    await reveal(id);
+    const before=await browser.evaluate(query(target)+'.getBoundingClientRect().top');
+    assert.ok(await browser.evaluate('scrollY > innerHeight*2'),'return test starts well down the Watchlist');
+    await browser.click(streaming(id));
+    await browser.waitFor('location.hash === "#/show/96/watch" && document.querySelector("[data-offer=flatrate]")');
+    if (!compact) {
+      // Hold the read long enough for a visible frame on return. A warm route once
+      // emptied the panel here for the duration of this IndexedDB operation.
+      await browser.evaluate('('+holdNextVisitRead.toString()+')()');
+      await browser.click('.phone-back');
+      await browser.waitFor('window.visitReadHeld === true','saved Watchlist visit is loading');
+      const content=await browser.evaluate(`(async()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const region=document.querySelector('#screen'),heading=region.querySelector('h1');
+        if (!heading) return region.innerText.trim() || '(empty)';
+        const r=heading.getBoundingClientRect();return r.bottom>0 && r.top<innerHeight ? heading.textContent : '(outside viewport)';
+      })()`);
+      await browser.evaluate('window.releaseVisitRead()');
+      assert.equal(content,'Watchlist','Watchlist paints a heading while its saved visit is delayed');
+    } else await browser.evaluate('history.back()');
+    await browser.waitFor('location.hash === '+JSON.stringify(hash)+' && !document.querySelector("[data-pending-schedule]") && !!'+query(target));
+    await browser.waitFor('Math.abs('+query(target)+'.getBoundingClientRect().top - ('+before+')) <= 8',
+      'the same show returns at its previous vertical position ('+(compact?'Compact':'regular')+' view)');
+    await browser.waitFor(query(streaming(id)+' .watch-more-count')+'?.textContent === "+1"','restored row finishes painting its offers');
+    const geometry=await browser.evaluate('('+rowGeometry+')('+JSON.stringify(target)+')');
+    assert.deepEqual(geometry.targets,[true,true,true],'the restored row is visible and touchable');
+  }
+  await browser.click('.phone-nav a[href="#/home"]');
+  await browser.waitFor('location.hash === "#/home" && !!document.querySelector("#screen h1")');
+  await browser.click('.phone-nav a[href="#/watchlist"]');
+  await browser.waitFor('location.hash === "#/watchlist" && !!'+query(row(45))+' && !document.querySelector("[data-pending-schedule]")');
+  assert.ok(await browser.evaluate('scrollY < 2'),'a fresh Watchlist navigation starts at the top');
   await reveal(45);
   await browser.evaluate(query(row(45)+' .watch-row-show')+'.focus()');
   await browser.press('Tab');
@@ -166,6 +214,17 @@ test('Watchlist shows regional streaming on the second line in both densities an
   assert.ok(await browser.evaluate('!!'+query(row(47))));
   assert.ok([...reads.values()].every(count=>count===1),'resizing, scrolling, repainting and Back reuse cached offers');
 });
+
+async function holdNextVisitRead() {
+  const {DeviceStore}=await import('/storage.js');
+  const original=DeviceStore.prototype.navigationVisit;
+  DeviceStore.prototype.navigationVisit=async function(...args) {
+    DeviceStore.prototype.navigationVisit=original;
+    window.visitReadHeld=true;
+    await new Promise(resolve=>{window.releaseVisitRead=resolve});
+    return original.apply(this,args);
+  };
+}
 
 function rowGeometry(selector) {
   const row=document.querySelector(selector), show=row.querySelector('.watch-row-show'), stream=row.querySelector('.watch-row-streaming');

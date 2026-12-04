@@ -55,6 +55,31 @@ for(const page of ['library','lists'])test('Clear this device retires the previo
   } else await browser.click('[data-list-focus="chip/'+marker+'"]');
   await browser.waitFor('typeof history.state?.csvtvVisit==="string"');
   assert.ok(!JSON.stringify(await browser.evaluate('history.state')).includes(marker));
+  await browser.click('a[href="#/settings"]');
+  await browser.waitFor('document.querySelector("#screen h1")?.textContent==="Settings"');
+  await browser.evaluate(`(async()=>{
+    const {DeviceStore}=await import('/storage.js'), read=DeviceStore.prototype.navigationVisit;
+    const gate=Promise.withResolvers();
+    DeviceStore.prototype.navigationVisit=async function(...args){
+      DeviceStore.prototype.navigationVisit=read;
+      window.finishVisitRead=gate.resolve;
+      await gate.promise;
+      return read.apply(this,args);
+    };
+    history.back();
+  })()`);
+  await browser.waitFor('typeof window.finishVisitRead==="function"');
+  const waiting=await browser.evaluate(`(async()=>{
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    return document.querySelector("#screen h1")?.textContent;
+  })()`);
+  assert.equal(waiting,page==='library'?'Library':'Lists','the destination paints before its private visit is available');
+  await browser.click('a[href="#/settings"]');
+  await browser.evaluate('window.finishVisitRead()');
+  await browser.waitFor('document.querySelector("#screen h1")?.textContent==="Settings"');
+  await browser.evaluate('history.back()');
+  if(page==='library') await browser.waitFor(search+'?.value==='+JSON.stringify(marker));
+  else await browser.waitFor('document.querySelector("#screen")?.textContent.includes('+JSON.stringify(marker)+')');
   const history=await browser.send('Page.getNavigationHistory');
   const entry=history.entries[history.currentIndex];
   await browser.evaluate('addEventListener("pageshow",e=>{window.returnedFromCache=e.persisted;})');
@@ -73,6 +98,27 @@ for(const page of ['library','lists'])test('Clear this device retires the previo
   assert.ok(!JSON.stringify(await browser.evaluate('history.state')).includes(marker));
   assert.ok(!(await browser.evaluate('document.querySelector("main").textContent')).includes(marker));
   t.diagnostic('Browser restored previous document from memory: '+Boolean(await browser.evaluate('window.returnedFromCache')));
+});
+
+test('A tab retired by a database upgrade replaces its previous Library search with the reload control', {timeout:60000},async t=>{
+  const {browser}=await openDevice(t);
+  await browser.click('a[href="#/library"]');
+  const search="document.querySelector('main input[type=search]')";
+  await browser.waitFor(search);
+  await browser.evaluate(`const input=${search};input.value=${JSON.stringify(marker)};input.dispatchEvent(new Event('input',{bubbles:true}));`);
+  await browser.waitFor('typeof history.state?.csvtvVisit==="string"');
+  await browser.evaluate(`(async()=>{
+    const names=await indexedDB.databases(), current=names.find(database=>database.name==='csvTV');
+    await new Promise((resolve,reject)=>{
+      const next=indexedDB.open(current.name,current.version+1);
+      next.onsuccess=()=>{next.result.close();resolve();};
+      next.onerror=()=>reject(next.error);
+    });
+  })()`);
+  await browser.waitFor('document.querySelector(".tab-state button")?.textContent==="Reload"');
+  assert.equal(await browser.evaluate(search+'?.value==='+JSON.stringify(marker)),false,
+    'A tab that cannot observe a subsequent record erase must retire its private display');
+  assert.equal(await browser.evaluate('document.activeElement===document.querySelector(".tab-state button")'),true);
 });
 
 async function holdSyncInReview(t, updateRemote) {

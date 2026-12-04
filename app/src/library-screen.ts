@@ -14,6 +14,7 @@ import type { Screen, ScreenContext } from './screen-context.ts';
 import { searchText } from './title-search.ts';
 import type { TmdbConfiguration } from './tmdb-data.ts';
 import { renderOmittedShows } from './tmdb-settings.ts';
+import { captureRowPosition, restoreRowPosition, validRowPosition, type RowPosition } from './row-position.ts';
 
 export interface LibraryPreferences {
   page: 'library';
@@ -25,7 +26,7 @@ export interface LibraryPreferences {
   rating: string;
   sort: 'title' | 'rating' | 'episodes' | 'tomatoes' | 'metacritic' | 'imdb' | 'myanimelist';
   readerSort?: {scope:string; value:LibraryPreferences['sort']};
-  position?: {id: number; top: number; y: number; keyboard: boolean};
+  position?: RowPosition;
 }
 
 const groups = { all: 'All', complete: 'Complete', more: 'More to watch' } as const;
@@ -217,15 +218,13 @@ export function mountLibraryScreen(root: HTMLElement, ctx: ScreenContext, prefer
   const statusActions = createProgressActions(root,ctx,desktopPicker,() => !disposed && recordReadable,focusTarget);
   let preferredSort = state.sort;
   function openShow(id: number, item: HTMLElement) {
-    const y = win.scrollY;
-    const keyboard = item.querySelector('a')?.matches(':focus-visible') === true && !doc.documentElement.hasAttribute('data-touch-input');
-    if (y > 0 || keyboard) ctx.saveView({...state,position:{id,top:item.getBoundingClientRect().top,y,keyboard}});
+    const position = captureRowPosition(win,id,item,item.querySelector('a')!);
+    if (position.y > 0 || position.keyboard) ctx.saveView({...state,position});
     else if (preferences?.position) ctx.saveView({...state});
     ctx.go({page:'show',id});
   }
   let position = preferences?.position;
-  if (!position || position.id !== previousShow || !Number.isSafeInteger(position.id) || !Number.isFinite(position.top) ||
-      !Number.isFinite(position.y) || position.y < 0) position = undefined;
+  if (position && !validRowPosition(position,previousShow)) position = undefined;
   const scrollEvents = new AbortController();
   let restoredY: number | undefined;
   function stopRestoring() {
@@ -245,23 +244,11 @@ export function mountLibraryScreen(root: HTMLElement, ctx: ScreenContext, prefer
   function restorePosition() {
     if (!position || !grid.childElementCount) return;
     const item = cards.get(position.id)?.item;
-    if (item?.parentElement === grid) {
-      const rect = item.getBoundingClientRect();
-      const layout = win.getComputedStyle(doc.documentElement);
-      const viewport = win.visualViewport;
-      const usableTop = (viewport?.offsetTop ?? 0) + (parseFloat(layout.scrollPaddingTop) || 0);
-      const usableBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? win.innerHeight) -
-        (parseFloat(layout.scrollPaddingBottom) || 0);
-      const visible = Math.min(position.top + rect.height, usableBottom) - Math.max(position.top, usableTop);
-      // Rotation or a shorter window can leave the old position underneath fixed navigation.
-      const top = visible >= Math.min(44, rect.height, usableBottom - usableTop) ? position.top :
-        usableTop + Math.max(0, (usableBottom - usableTop - rect.height) / 2);
-      const delta = rect.top - top;
-      if (Math.abs(delta) > 1) win.scrollBy(0,delta);
-      if (position.keyboard && doc.activeElement === root && !doc.documentElement.hasAttribute('data-touch-input')) {
-        item.querySelector('a')?.focus({preventScroll:true});
-      }
-    } else win.scrollTo(0,position.y);
+    const row = item?.parentElement === grid ? item : undefined;
+    restoreRowPosition(win,position,row);
+    if (position.keyboard && doc.activeElement === root && !doc.documentElement.hasAttribute('data-touch-input')) {
+      row?.querySelector('a')?.focus({preventScroll:true});
+    }
     restoredY = win.scrollY;
   }
   function focusTarget(control: HTMLElement) {

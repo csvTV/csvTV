@@ -71,6 +71,94 @@ async function waitForSync(page, provider) {
   catch { throw Error('Dropbox sync status: ' + await reason.textContent() + '. Requests: ' + (provider.seen ?? []).join(', ')); }
 }
 
+async function connectPhoneProviderFixtures(context) {
+  await connectFictionalDropbox(context);
+  await context.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input,init) => {
+      const url = new URL(input instanceof Request ? input.url : input,location.href);
+      if (url.origin === 'https://api.themoviedb.org') return fetch('/fictional-dropbox/'+url.host+url.pathname+url.search,init);
+      return fetch(input,init);
+    };
+  });
+}
+
+test('Phone WebKit repaints the original Watchlist row after app and browser Back from Where to watch',
+  {timeout:120000}, async t=>{
+    const {webkit}=require(process.env.CSVTV_PLAYWRIGHT_MODULE || 'playwright-core');
+    const bytes=process.env.CSVTV_WATCHLIST_TEST_ZIP ? await readFile(process.env.CSVTV_WATCHLIST_TEST_ZIP) :
+      (await createRelease(new URL('../dist/',import.meta.url))).bytes;
+    let provider,context;
+    const server=releaseWithDropbox(await unpack(bytes),()=>provider);
+    const origin='http://127.0.0.1:'+await listen(server);
+    const profile=await mkdtemp(join(tmpdir(),'csvtv-webkit-watchlist-back-'));
+    t.after(async()=>{
+      try { await context?.close(); }
+      finally { await stop(server); await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:150}); }
+    });
+    provider=offlineProviders(origin);
+    const ids=Array.from({length:60},(_,i)=>i+51),name=id=>'Winter Signal '+id;
+    await provider.upload('lists.csv',['list,show_id,show',...ids.map(id=>'Watchlist,'+id+','+name(id))].join('\r\n')+'\r\n');
+    await provider.settings({tmdb_key:'fictional-offline-key',watch_region:'US'});
+    const respond=provider.respond;
+    provider.respond=(event,send)=>{
+      const path=new URL(event.request.url).pathname;
+      const match=/^\/3\/tv\/(\d+)(\/watch\/providers)?$/.exec(path);
+      if (!match || event.request.method!=='GET') return respond(event,send);
+      const id=Number(match[1]);
+      const data=match[2] ? {id,results:{US:{flatrate:[{provider_id:88001,provider_name:'Harbor Play',display_priority:0,logo_path:null}]}}} :
+        {id,name:name(id),status:'Planned',seasons:[],keywords:{results:[]},external_ids:{imdb_id:null}};
+      return send('Fetch.fulfillRequest',{requestId:event.requestId,responseCode:200,responseHeaders:[
+        {name:'Content-Type',value:'application/json'},{name:'Access-Control-Allow-Origin',value:origin}],
+        body:Buffer.from(JSON.stringify(data)).toString('base64')});
+    };
+    context=await webkit.launchPersistentContext(profile,{headless:true,viewport:{width:390,height:780},isMobile:true,
+      deviceScaleFactor:1,hasTouch:true,proxy:{server:origin,bypass:'127.0.0.1'}});
+    await connectPhoneProviderFixtures(context);
+    const page=await context.newPage();
+    page.setDefaultTimeout(12000);
+    await linkProfile(page,origin,true);
+    await page.goto(origin+'/#/settings');
+    await waitForSync(page,provider);
+    await page.goto(origin+'/#/watchlist');
+    const selector='li:has(.watch-row-show[href="#/show/89"])', tile=page.locator(selector);
+    await page.waitForFunction(total=>document.querySelectorAll('.watch-row-show').length===total &&
+      !document.querySelector('[data-pending-schedule]'),ids.length);
+    for (const compact of [false,true]) {
+      const toggle=page.locator('.watch-density');
+      if (await toggle.getAttribute('aria-pressed')!==String(compact)) await toggle.tap();
+      await page.waitForFunction(value=>document.querySelector('.watch-density')?.getAttribute('aria-pressed')===String(value),compact);
+      const center=()=>tile.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      await center();
+      const providerLink=tile.locator('.watch-row-streaming');
+      try { await providerLink.waitFor(); }
+      catch (error) {throw Error('No service link on '+await tile.innerText()+'; recent fictional requests: '+provider.seen.slice(-20).join(', '),{cause:error});}
+      await center();
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      const before=(await tile.boundingBox()).y;
+      assert.ok(await page.evaluate(()=>scrollY>innerHeight*2),'Watchlist was deep enough to test a saved position');
+      await providerLink.tap();
+      await page.locator('.where-to-watch [data-offer="flatrate"] strong').filter({hasText:'Harbor Play'}).waitFor();
+      if (compact) await page.goBack();
+      else await page.getByRole('button',{name:'Go back',exact:true}).tap();
+      await page.waitForURL('**/#/watchlist');
+      await page.waitForFunction(({selector,before})=>{
+        const tile=document.querySelector(selector);
+        return tile && !document.querySelector('[data-pending-schedule]') && Math.abs(tile.getBoundingClientRect().top-before)<=8;
+      },{selector,before},{timeout:8000});
+      await providerLink.waitFor();
+      // A DOM hit alone cannot establish that WebKit has drawn the text. Compare
+      // the same viewport pixels with only this title visible and then hidden.
+      const title=tile.locator('.watch-row-show strong'),box=await title.boundingBox();
+      assert.ok(box.y>0 && box.y+box.height<780,'the returning show title is in the viewport');
+      const clip={x:Math.floor(box.x),y:Math.floor(box.y),width:Math.ceil(box.width),height:Math.ceil(box.height)};
+      const painted=await page.screenshot({clip});
+      await title.evaluate(el=>{el.style.visibility='hidden'});
+      try { assert.ok(!painted.equals(await page.screenshot({clip})),'the original show title is painted after Back'); }
+      finally { await title.evaluate(el=>el.style.removeProperty('visibility')); }
+    }
+  });
+
 test('Narrow WebKit fits list and search controls beside their titles and opens season tiles by touch',
   { timeout:90000 }, async t => {
     const {webkit} = require(process.env.CSVTV_PLAYWRIGHT_MODULE || 'playwright-core');
@@ -89,15 +177,7 @@ test('Narrow WebKit fits list and search controls beside their titles and opens 
     await provider.upload('ratings.csv','show_id,show,rating\r\n45,The Listening House,7.5\r\n');
     context = await webkit.launchPersistentContext(profile,{headless:true,viewport:{width:320,height:740},
       isMobile:true,hasTouch:true,proxy:{server:origin,bypass:'127.0.0.1'}});
-    await connectFictionalDropbox(context);
-    await context.addInitScript(() => {
-      const fetch = window.fetch.bind(window);
-      window.fetch = (input,init) => {
-        const url = new URL(input instanceof Request ? input.url : input,location.href);
-        if (url.origin === 'https://api.themoviedb.org') return fetch('/fictional-dropbox/'+url.host+url.pathname+url.search,init);
-        return fetch(input,init);
-      };
-    });
+    await connectPhoneProviderFixtures(context);
     const page = await context.newPage();
     await linkProfile(page,origin,true);
     await page.goto(origin+'/#/settings');
