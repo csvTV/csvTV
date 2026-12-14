@@ -1,7 +1,7 @@
 import { localCalendarDate } from './progress.ts';
 import { TmdbDetailJob } from './tmdb-refresh.ts';
 import { TmdbService } from './tmdb-service.ts';
-import type { TableName } from './model.ts';
+import type { RecordChange } from './storage.ts';
 import type { MdbListService } from './mdblist-service.ts';
 import type { ImdbService } from './imdb-service.ts';
 import type { MalService } from './mal-service.ts';
@@ -93,10 +93,8 @@ export class TmdbLibrary extends EventTarget {
       else if (store.role === 'obsolete' || store.role === 'closed') this.close();
     }, options);
     store.addEventListener('recordchange', evt => {
-      const { tables, localKeys, settings, onlyDescriptions } = (evt as CustomEvent<{
-        tables: TableName[]; localKeys: string[]; settings: string[] | 'all'; onlyDescriptions: boolean;
-      }>).detail;
-      if (onlyDescriptions) return;
+      const { tables, localKeys, settings, onlyDescriptions, watchCountsOnly } = (evt as CustomEvent<RecordChange>).detail;
+      if (onlyDescriptions || watchCountsOnly) return;
       const criticsChanged = settings === 'all' || settings.includes('mdblist_key');
       if (criticsChanged) this.#critics?.invalidate();
       const sourceChanged = criticsChanged || settings.includes('tmdb_key');

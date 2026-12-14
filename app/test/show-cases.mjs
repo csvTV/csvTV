@@ -264,6 +264,9 @@ export async function showCases(run) {
         check(!root.querySelector('dialog') && !root.querySelector('.show-more'), 'A late Show menu returned on the Season page');
         gate = Promise.withResolvers();
         await mount();
+        // A background correction advances the record without repainting this show.
+        const other = (await store.tmdbRows(42,false)).tables.watched[0];
+        await store.commit((await store.snapshot()).revision,{put:{watched:[{...other,title:'Updated signal'}]}},{onlyDescriptions:true});
         click('.show-more');
         const removal = action('Remove watches');
         removal.focus();

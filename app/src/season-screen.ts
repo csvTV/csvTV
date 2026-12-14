@@ -29,6 +29,10 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
   let state: MetadataView<'season'>['status'] = 'ready';
   let source = '';
   let imdbSource = '';
+  let content = '';
+  let ratingScope = '';
+  type RatingTarget = { body: HTMLElement; episodeId: number | null; score?: number };
+  let ratingTargets = new Map<number, RatingTarget>();
   let closeSheet: (() => void) | undefined;
 
   function element<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, className?: string) {
@@ -53,7 +57,7 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
       try { await work(); }
       finally {
         busy = false;
-        if (!disposed) await ctx.run(refresh);
+        if (!disposed) await ctx.run(ctx.refreshAfterEdit ?? refresh);
       }
     });
   }
@@ -67,6 +71,29 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
     renderTmdbState(host, status, {
       onSettings: () => ctx.go({ page: 'settings' }), onRetry: () => void ctx.run(load),
       canAccessKeys: ctx.canAccessKeys,
+    });
+  }
+  function refreshRatings(version: number, nativeSeason: number, currentSource: string) {
+    const ratings = ctx.imdb;
+    if (!ratings) return;
+    const current = () => !disposed && !opening && version === renderVersion;
+    void ratings.readSeason(id, nativeSeason, lifetime.signal).catch(() => new Map<number,number>()).then(scores => {
+      if (!current()) return;
+      for (const [position, target] of ratingTargets) {
+        const score = scores.get(position);
+        if (score === target.score) continue;
+        target.body.querySelector('.imdb-score')?.remove();
+        appendImdbRating(target.body, score);
+        target.score = score;
+      }
+    });
+    void ctx.run(async () => {
+      const state = await ratings.sourceStatus().catch(() => undefined);
+      if (!current() || !state) return;
+      const next = [state.generation, state.refused, state.retryAt, ratingScope, currentSource].join('/');
+      if (imdbSource === next) return;
+      imdbSource = next;
+      if (state.source !== 'none') await ratings.refreshSeason(id, nativeSeason);
     });
   }
   async function load() {
@@ -139,12 +166,34 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
     const title = number === 0 || range ? scopeName : season?.name || descriptor?.name || scopeName;
     const show = parent?.value?.show || recordedShowTitle(snapshot.tables);
     const today = localCalendarDate(new Date(service.environment.now()));
-    const reused = new Set(season?.reusedPositions);
-    const progress = seasonProgress({season: number, episodeCount: episodes.length, episodes, reusedPositions:season?.reusedPositions}, null, saved, today);
     const writable = service.store.role === 'writer';
     const canMark = Boolean(writable && season && show && (key.status === 'ready' || key.cachedMarkAccount));
-    const partial = progress.watchedAired < progress.aired;
 
+    let status = missing ? 'not-found' as const : !season ? state : 'ready' as const;
+    if (!missing && key.status !== 'ready') status = key.status;
+    else if (!season && !missing && !writable) status = 'read-only';
+    else if (!season && !missing && !service.environment.online()) status = 'offline';
+    else if (!missing && !season && (status === 'ready' || status === 'cached')) status = 'unavailable';
+    const absent = new Set(preview.missing.filter(row => row.season === nativeSeason).map(row => row.episode));
+    const moving = new Map(preview.moves.filter(move => move.from.season === nativeSeason).map(move => [move.from.episode,
+      broadcastPosition(ranges,move.to.season,move.to.episode)]));
+    repair.draw(preview);
+    if (!writable) closeSheet?.();
+    // Keep the touch target and wrapped episode titles in place during background sync.
+    // The repair review still needs the latest committed preview, even for identical rows.
+    const imdbId = parent?.value?.imdbId || snapshot.tables.shows[0]?.imdb_id || null;
+    const nextScope = JSON.stringify([preview.accountId, nativeSeason, imdbId]);
+    const nextContent = JSON.stringify([nextScope, ranges, show, title, today, writable, canMark, status,
+      status === 'missing-key' && ctx.canAccessKeys?.(), missing, !!season, season?.reusedPositions,
+      episodes.map(e => [e.episode, e.episode_id, e.title, e.airDate]), saved, retired, [...absent], [...moving]]);
+    if (content === nextContent) {
+      refreshRatings(version, nativeSeason, currentSource);
+      return;
+    }
+
+    const reused = new Set(season?.reusedPositions);
+    const progress = seasonProgress({season: number, episodeCount: episodes.length, episodes, reusedPositions:season?.reusedPositions}, null, saved, today);
+    const partial = progress.watchedAired < progress.aired;
     const focus = container.contains(doc.activeElement) ? (doc.activeElement as HTMLElement).dataset.seasonFocus : undefined;
     const fragment = doc.createDocumentFragment();
     const header = element('header', '', 'season-heading');
@@ -184,14 +233,8 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
       card.append(caption, bar);
       fragment.append(card);
     }
-    repair.draw(preview);
     fragment.append(repair.notice);
 
-    let status = missing ? 'not-found' as const : !season ? state : 'ready' as const;
-    if (!missing && key.status !== 'ready') status = key.status;
-    else if (!season && !missing && !writable) status = 'read-only';
-    else if (!season && !missing && !service.environment.online()) status = 'offline';
-    else if (!missing && !season && (status === 'ready' || status === 'cached')) status = 'unavailable';
     if (status !== 'ready' && status !== 'cached') {
       const notice = element('div', '', 'season-status');
       report(notice, status);
@@ -199,9 +242,6 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
     }
     const counts = new Map(saved.map(row => [row.episode, row]));
     const listed = new Map(episodes.map(episode => [episode.episode, episode]));
-    const absent = new Set(preview.missing.filter(row => row.season === nativeSeason).map(row => row.episode));
-    const moving = new Map(preview.moves.filter(move => move.from.season === nativeSeason).map(move => [move.from.episode,
-      broadcastPosition(ranges,move.to.season,move.to.episode)]));
     const positions = Array.from(new Set([...counts.keys(), ...listed.keys()])).sort((a, b) => a - b);
     if (positions.length || season) {
       fragment.append(element('h2', 'Episodes', 'season-list-title'));
@@ -209,7 +249,7 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
     }
     const list = element('ol', '', 'season-episodes');
     list.setAttribute('aria-label', 'Episodes');
-    const ratingTargets = new Map<number, HTMLElement>();
+    const targets = new Map<number, RatingTarget>();
     function episodeRow(position: number, episode: TmdbEpisode | undefined, row: WatchedRow | undefined,
         previous?: 'orphan' | 'retired' | 'occupied') {
       const count = row?.times_watched ?? 0;
@@ -243,7 +283,13 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
       // the listed episode can use that position's outside rating in this case.
       // The rating service indexes native episode positions. A custom split
       // changes the label only. It supplies no evidence about IMDb's own order.
-      if (episode || (!previous && !moving.has(position))) ratingTargets.set(position, body);
+      if (episode || (!previous && !moving.has(position))) {
+        // A count edit can immediately reuse the score for the same native episode.
+        const old = ratingScope === nextScope ? ratingTargets.get(position) : undefined;
+        const score = old?.episodeId === target.episode_id ? old.score : undefined;
+        appendImdbRating(body, score);
+        targets.set(position, { body, episodeId: target.episode_id, score });
+      }
       const episodeLabel = 'Episode ' + ordinal + ', ' + name;
       const retryScope = 'watches/' + focusId;
       const plus = button('', focusId + '-add', () => void act(retryScope,() => ctx.watch.episode(target, 'again')));
@@ -264,7 +310,7 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
         closeSheet = openWatchCountEditor(root, episodeLabel, count, async (desiredCount, current) => {
           edits.retire(retryScope);
           await ctx.watch.episode(desiredCount < count ? row! : target, {expectedCount:count, desiredCount}, current);
-          await ctx.run(refresh);
+          if (!disposed) await ctx.run(ctx.refreshAfterEdit ?? refresh);
         }, () => focusTarget(trigger.dataset.seasonFocus), 'episode', addition ? MAX_INTEGER : count);
       });
       countButton.className = 'episode-count-button';
@@ -296,27 +342,11 @@ export function mountSeasonScreen(root: HTMLElement, ctx: ScreenContext, id: num
       fragment.append(previous);
     }
     container.replaceChildren(fragment);
+    content = nextContent;
+    ratingScope = nextScope;
+    ratingTargets = targets;
     if (focus) focusTarget(focus)?.focus({ preventScroll: true });
-    if (!writable) closeSheet?.();
-    const ratings = ctx.imdb;
-    if (ratings) {
-      const current = () => !disposed && !opening && version === renderVersion;
-      void ratings.readSeason(id, nativeSeason,lifetime.signal).then(scores => {
-        if (!current()) return;
-        for (const [position, body] of ratingTargets) {
-          if (!scores.has(position)) continue;
-          appendImdbRating(body, scores.get(position));
-        }
-      }, () => {});
-      void ctx.run(async () => {
-        const state = await ratings.sourceStatus().catch(() => undefined);
-        if (!current() || !state) return;
-        const next = [state.generation, state.refused, state.retryAt, nativeSeason, currentSource].join('/');
-        if (imdbSource === next) return;
-        imdbSource = next;
-        if (state.source !== 'none') await ratings.refreshSeason(id, nativeSeason);
-      });
-    }
+    refreshRatings(version, nativeSeason, currentSource);
   }
 
   return { ready: load(), refresh, dispose() {

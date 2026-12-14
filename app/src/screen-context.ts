@@ -37,6 +37,8 @@ export interface ScreenContext {
   selectList(name: string): void;
   saveView(state: LibraryPreferences | WatchlistPreferences): void;
   run(action: () => Promise<void>, signal?: AbortSignal): Promise<void>;
+  /** Consume the shell's queued record refresh when an editor needs the new counts immediately. */
+  refreshAfterEdit?(): Promise<void>;
   clearUndo(): void;
   watch: Pick<WatchActions, 'recordGeneration' | 'episode' | 'bulk' | 'setSeasonCount' | 'remove' | 'setRating' | 'setMembership' | 'setDropped' | 'createList' | 'renameList' | 'deleteList'>;
 }

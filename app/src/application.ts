@@ -315,6 +315,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
     void open(next, true, focusTarget);
   }
   const ctx: ScreenContext = { service, critics, imdb, mal, go, run, watch, canAccessKeys, clearUndo: clearRecordActions,
+    refreshAfterEdit: refreshNow,
     async watchRegion() {
       const { preference } = await service.store.devicePreference('watchRegion');
       return typeof preference === 'string' && watchRegionCodes.includes(preference)
@@ -377,6 +378,14 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
     const tabTitle = title + ' · csvTV';
     if (doc.title !== tabTitle) doc.title = tabTitle;
   }
+  async function refreshNow() {
+    win.clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+    const active = screen;
+    if (!active || content.inert || closed) return;
+    await active.refresh();
+    if (screen === active && !closed) updateTitle();
+  }
   function queueRefresh() {
     if (!screen || content.inert) return;
     if (route.page === 'export') {
@@ -386,14 +395,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
       return;
     }
     if (refreshTimer !== undefined) return;
-    refreshTimer = win.setTimeout(() => {
-      refreshTimer = undefined;
-      const active = screen;
-      if (active) void run(async () => {
-        await active.refresh();
-        if (screen === active && !closed) updateTitle();
-      });
-    }, 0);
+    refreshTimer = win.setTimeout(() => void run(refreshNow), 0);
   }
   function scheduleMidnight() {
     const now = service.environment.now();
@@ -655,23 +657,28 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
     else if (usesOverview() || route.page === 'lists') onCacheChange();
   }, options);
   service.store.addEventListener('tmdbstatechange', queueRefresh, options);
+  function otherShow(event:Event) {
+    const id = (event as CustomEvent<{showId?:number}>).detail?.showId;
+    return id !== undefined && (route.page === 'show' || route.page === 'season') && route.id !== id;
+  }
   service.store.addEventListener('imdbchange', event => {
-    if (route.page === 'statistics' && !affectsStatisticsScores(event)) return;
+    if (otherShow(event) || route.page === 'statistics' && !affectsStatisticsScores(event)) return;
     if (['search','show','season','library','statistics','settings','imdb-ratings'].includes(route.page)) queueRefresh();
   }, options);
   service.store.addEventListener('malchange', event => {
     if (route.page === 'statistics' && !affectsStatisticsScores(event)) return;
-    if (['search','show','season','library','statistics','settings','mal-scores'].includes(route.page)) queueRefresh();
+    if (['search','show','library','statistics','settings','mal-scores'].includes(route.page)) queueRefresh();
   }, options);
   service.store.addEventListener('mdblistchange', event => {
-    if (route.page === 'statistics' && !affectsStatisticsScores(event)) return;
+    if (otherShow(event) || route.page === 'statistics' && !affectsStatisticsScores(event)) return;
     if (route.page === 'search' || route.page === 'show' || route.page === 'library' || route.page === 'statistics') queueRefresh();
   }, options);
   function usesOverview() {
     return route.page === 'home' || route.page === 'library' || route.page === 'ratings' ||
       route.page === 'watchlist' || route.page === 'cast' || route.page === 'statistics';
   }
-  function onCacheChange() {
+  function onCacheChange(event?:Event) {
+    if (event && otherShow(event)) return;
     if (!screen || content.inert || !(usesOverview() || ['search','lists','show','season','where-to-watch'].includes(route.page))) return;
     // During first sign-in hundreds of individual metadata commits may arrive
     // while one Library read is still running. Finish that read before the next.
@@ -700,7 +707,7 @@ export function mountApplication(root: HTMLElement, service: TmdbService, cacheU
   service.store.addEventListener('tmdbbrowse', event => {
     if (route.page === 'statistics') return;
     const detailOnly = (event as CustomEvent<{detailOnly?:boolean}>).detail?.detailOnly;
-    if (!detailOnly || ['show','season','search','cast','where-to-watch'].includes(route.page)) onCacheChange();
+    if (!detailOnly || ['show','season','search','cast','where-to-watch'].includes(route.page)) onCacheChange(event);
   }, options);
   cacheUpdates?.addEventListener('cachechange', onCacheChange, options);
   win.addEventListener('online', queueRefresh, options);

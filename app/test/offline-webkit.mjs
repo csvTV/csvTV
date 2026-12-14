@@ -305,12 +305,26 @@ test('Narrow WebKit fits list and search controls beside their titles and opens 
     await form.getByRole('button',{name:'Save',exact:true}).tap();
     await count.filter({hasText:'2×'}).waitFor();
     assert.match(page.url(),/#\/show\/45$/);
+    await addWatch.tap();
+    await count.filter({hasText:'3×'}).waitFor();
+    await page.locator('[data-undo]').tap();
+    await count.filter({hasText:'2×'}).waitFor();
     await page.locator('.show-season-row .show-season-copy').tap();
     try { await page.locator('.season-episode').first().waitFor(); }
     catch (error) { throw Error('Season tile tap at '+page.url()+' · '+(await page.locator('main').innerText()).slice(-500),{cause:error}); }
     assert.equal(await page.locator('.season-episode').count(),2);
     assert.deepEqual(await page.locator('.episode-row .episode-count').allInnerTexts(),['2×','2×']);
     assert.match(page.url(),/#\/show\/45\/season\/1$/);
+    const again = page.getByRole('button',{name:'Watched again',exact:true});
+    await again.focus();
+    await page.keyboard.press('Enter');
+    const counts = page.locator('.episode-row .episode-count');
+    await counts.first().filter({hasText:'3×'}).waitFor();
+    assert.deepEqual(await counts.allInnerTexts(),['3×','3×']);
+    assert.ok(await again.evaluate(el=>el===document.activeElement),'keyboard focus follows the committed rewatch');
+    await page.locator('[data-undo]').tap();
+    await counts.first().filter({hasText:'2×'}).waitFor();
+    assert.deepEqual(await counts.allInnerTexts(),['2×','2×']);
     await page.getByRole('link',{name:'Stats',exact:true}).tap();
     const openTable = page.locator('[data-table=plays-by-show]');
     await openTable.tap();

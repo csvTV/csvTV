@@ -711,12 +711,13 @@ export class TmdbService {
         if (!accepted || state.generation !== generation) throw new TmdbError('superseded');
       }
       const edit = await plan(snapshot);
-      const { patch, receipt } = watchPatch(id, snapshot, edit.rows, edit.skipped,
+      const { patch, receipt, countsOnly } = watchPatch(id, snapshot, edit.rows, edit.skipped,
         undo && { original: undo, revisions: this.#localWatchRevisions },broadcastSeasons(header?.value));
       if (this.#holds.size) continue;
       if (!receipt.changes.length) return receipt;
       try {
-        await this.store.commit(snapshot.revision, patch, { watchEdit:true,requireTmdbGeneration: generation, cachedMarkAccount,
+        await this.store.commit(snapshot.revision, patch, { watchEdit: countsOnly ? 'counts-only' : true,
+          requireTmdbGeneration: generation, cachedMarkAccount,
           current: () => !this.#closed && this.#holds.size === 0 && current() });
         this.#localWatchRevisions.set(id, receipt.recent.revision);
         return receipt;

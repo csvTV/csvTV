@@ -418,8 +418,14 @@ async function readRecordIdentity(tx: IDBTransaction): Promise<RatingRecordIdent
 }
 
 type RatingsProvider = 'mdblist'|'imdb'|'mal';
-function scoreNotice(provider:RatingsProvider, statisticsChanged:boolean): Event {
-  return statisticsChanged ? new Event(provider+'change') : new CustomEvent(provider+'change',{detail:{statisticsUnchanged:true}});
+function scoreNotice(provider:RatingsProvider, statisticsChanged:boolean, showId?:number): Event {
+  return new CustomEvent(provider+'change',{detail:{statisticsUnchanged:!statisticsChanged,showId}});
+}
+
+/** Only single-title writes can narrow a local screen refresh. Broadcasts stay anonymous. */
+function metadataShowId(key:string):number|undefined {
+  const match = /^tv\/(\d+)[/?]/.exec(key);
+  return match ? Number(match[1]) : undefined;
 }
 
 interface RowKeys {
@@ -502,6 +508,8 @@ export interface RecordChange {
   statisticsUnchangedAt?: bigint;
   /** Only Dropbox receipts or canceled-review markers changed. */
   onlySyncState?: boolean;
+  /** A watch edit changed counts without adding or removing episode positions. */
+  watchCountsOnly?: boolean;
   syncWrite?: boolean;
   tables: TableName[];
   settings: string[] | 'all';
@@ -519,7 +527,7 @@ export interface CommitOptions {
   onlyDescriptions?: boolean;
   current?: () => boolean;
   /** This patch came from the watch editor and may be applied to a linked offline record. */
-  watchEdit?: true;
+  watchEdit?: true | 'counts-only';
   /** Positive marks must still belong to the accepted credential when the transaction commits. */
   requireTmdbGeneration?: bigint;
   /** A linked record may use a previously accepted TMDB key's cached episode identities offline. */
@@ -1891,7 +1899,8 @@ export class DeviceStore extends EventTarget {
     if (metadata) this.#scheduleExpiry(cacheExpiresAt(metadata.entry.fetchedAt));
     if (metadata || Number.isFinite(importExpiry)) {
       this.#tmdbMetadataChanged(browseOnly ? 'tmdbbrowse' : 'tmdbmetadata',
-        Number.isFinite(importExpiry) ? undefined : metadata?.key.endsWith('/aggregate_credits'),metadata?.key === 'configuration');
+        Number.isFinite(importExpiry) ? undefined : metadata?.key.endsWith('/aggregate_credits'),metadata?.key === 'configuration',
+        undefined, metadata && !Number.isFinite(importExpiry) ? metadataShowId(metadata.key) : undefined);
     }
     if (options.invalidateTmdbWork) this.#exportUpdates?.postMessage('tmdbstate');
     if (mdbListChanged) this.#scoresChanged('mdblist');
@@ -1914,6 +1923,7 @@ export class DeviceStore extends EventTarget {
     this.#changed({
       statisticsUnchangedAt: syncBookkeeping ? expectedRevision + 1n : undefined,
       onlySyncState: syncBookkeeping,
+      watchCountsOnly: options.watchEdit === 'counts-only',
       syncWrite: options.syncWrite,
       tables: changedTables,
       settings: patch.replace?.settings ? 'all' : [...new Set([...(patch.remove?.settings ?? []), ...(patch.put?.settings ?? []).map(row => row.setting)])],
@@ -1947,9 +1957,9 @@ export class DeviceStore extends EventTarget {
   }
 
   #tmdbMetadataChanged(event: 'tmdbmetadata'|'tmdbbrowse' = 'tmdbmetadata', castChanged?:boolean, configurationChanged = true,
-      statisticsChange?:StatisticsMetadataChange): void {
+      statisticsChange?:StatisticsMetadataChange, showId?:number): void {
     const detailOnly = event === 'tmdbbrowse' && castChanged !== undefined && !configurationChanged;
-    this.dispatchEvent(new CustomEvent(event,{detail:{castChanged,detailOnly,statisticsChange}}));
+    this.dispatchEvent(new CustomEvent(event,{detail:{castChanged,detailOnly,statisticsChange,showId}}));
     this.#exportUpdates?.postMessage(detailOnly && !castChanged ? 'tmdb-detail-browse' : event);
     if (detailOnly && castChanged) {
       // The earliest Cast screens discard a previously found name only on this legacy notification.
@@ -1959,8 +1969,8 @@ export class DeviceStore extends EventTarget {
     }
   }
 
-  #scoresChanged(provider:RatingsProvider, statisticsChanged = true):void {
-    this.dispatchEvent(scoreNotice(provider,statisticsChanged));
+  #scoresChanged(provider:RatingsProvider, statisticsChanged = true, showId?:number):void {
+    this.dispatchEvent(scoreNotice(provider,statisticsChanged,showId));
     // Other tabs need only the display invalidation, never a title, score or account.
     this.#exportUpdates?.postMessage(statisticsChanged ? provider : {kind:'score-display',provider});
   }
@@ -2328,7 +2338,7 @@ export class DeviceStore extends EventTarget {
       };
     });
     if (applied) {
-      this.#scoresChanged('mdblist',statisticsChanged);
+      this.#scoresChanged('mdblist',statisticsChanged,write.pause === undefined ? single?.[0] : undefined);
       if (write.pause !== undefined) this.dispatchEvent(new Event('mdblistpausechange'));
     }
     return applied;
@@ -3421,14 +3431,15 @@ export class DeviceStore extends EventTarget {
       this.#exportUpdates?.postMessage('tmdbstate');
     }
     if (applied) {
+      const showId = keys.length === 1 ? metadataShowId(keys[0]) : undefined;
       if (keys.length) {
         // Queries, images and browsing results are independent of the personal report.
         const affectsStatistics = syncInputsChanged || affectsCharts;
-        this.#tmdbMetadataChanged(affectsStatistics ? 'tmdbmetadata' : 'tmdbbrowse',inputs.includesCast,inputs.includesConfiguration,statisticsChange);
+        this.#tmdbMetadataChanged(affectsStatistics ? 'tmdbmetadata' : 'tmdbbrowse',inputs.includesCast,inputs.includesConfiguration,statisticsChange,showId);
       }
       for (const entry of Object.values(patch.entries ?? {})) this.#scheduleExpiry(cacheExpiresAt(entry.fetchedAt));
       // A search title can now match a previously indexed GitHub rating.
-      if (keys.some(key => key.endsWith('/external_ids'))) this.#scoresChanged('imdb',syncInputsChanged);
+      if (keys.some(key => key.endsWith('/external_ids'))) this.#scoresChanged('imdb',syncInputsChanged,showId);
       if (syncInputsChanged) {
         this.#statusChanged();
         this.#exportChanged();

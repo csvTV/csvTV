@@ -151,6 +151,18 @@ export async function tmdbIntegration() {
     const coverage = await service.coverage([88, 7, 111, 88]);
     check(coverage.available.join() === '7' && coverage.missing.join() === '88' && coverage.unfetched.join() === '111',
       'Missing and unfetched shows were counted incorrectly');
+    let schedules = 0, localEdits = 0;
+    library.schedule = () => { schedules++; };
+    const observe = ({detail}) => { if (!detail.syncWrite && detail.tables.includes('watched')) localEdits++; };
+    store.addEventListener('recordchange', observe);
+    await watch.setSeasonCount(7, {season:1}, 5, 6);
+    await watch.undo();
+    check(!schedules && localEdits === 2, 'Rewatch and Undo must notify sync without restarting the library jobs');
+    await watch.setSeasonCount(7, {season:1}, 5, 0);
+    check(schedules === 1, 'Removing the last watch must invalidate the library targets');
+    await watch.undo();
+    check(schedules === 2 && localEdits === 4, 'Adding the watched season back must schedule its metadata');
+    store.removeEventListener('recordchange', observe);
     library.close();
     intercept = async path => path === 'tv/99' ? Response.json({ status_code: 7 }, { status: 401 }) : undefined;
     check((await service.view({ kind: 'show', id: 99 })).status === 'refused', 'A rejected saved token was still usable');

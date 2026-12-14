@@ -3,7 +3,7 @@ import { recordedShowTitle } from './shows.ts';
 import { StaleSnapshotError, type ShowRows } from './storage.ts';
 import { poster } from './poster.ts';
 import { createPosterRail } from './poster-rail.ts';
-import { appendMalRating, appendShowRatings, readDisplayRatings } from './critic-marks.ts';
+import { appendMalRating, appendShowRatings, readDisplayRatings, type ShowRatings } from './critic-marks.ts';
 import { selectShowMalScores } from './mal-file.ts';
 import { openMembershipSheet, openRatingSheet } from './personal-sheets.ts';
 import { openPersonalDialog } from './personal-dialog.ts';
@@ -55,6 +55,9 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
 
   const page = el('article', 'show-page');
   const header = el('header', 'show-hero');
+  const titleBlock = el('div', 'show-title-block');
+  const heading = el('h1'), personal = el('div', 'show-labels');
+  heading.tabIndex = -1;
   const status = el('div', 'show-status');
   const columns = el('div', 'show-columns');
   const seasons = el('section', 'show-seasons');
@@ -77,6 +80,9 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
   let opened: Details | undefined;
   let loadingHeader = false;
   let heroArtwork = '';
+  let titleContent = '';
+  let headerScoreContent = '';
+  let previousRatings: ShowRatings | undefined;
   let relatedContent = '';
   let seasonContent = '';
   let seasonScoreContent = '';
@@ -279,7 +285,7 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
       add.append(icon);
       add.onclick = () => { void act(retryScope,async () => {
         await ctx.watch.setSeasonCount(id, scope, completed, completed + 1, () => !closed);
-        await ctx.run(draw);
+        if (!closed) await ctx.run(ctx.refreshAfterEdit ?? draw);
       }); };
       const controls = el('span','show-season-controls');
       controls.append(count,add);
@@ -327,8 +333,16 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
     if (recentState?.revision === record.revision) return recentState;
     cancelRecentRead();
     const controller = new AbortController();
-    const state: NonNullable<typeof recentState> = {revision:record.revision,controller,
-      pending:service.store.isOnRecentRail(id,record,controller.signal)};
+    const generation = ctx.watch.recordGeneration;
+    const pending = service.store.isOnRecentRail(id,record,controller.signal).catch(async error => {
+      // A receipt or another show's title correction advances the revision without
+      // redrawing this page. Recheck the menu using watches and marks read together.
+      if (!(error instanceof StaleSnapshotError) || controller.signal.aborted || closed) throw error;
+      const latest = await service.store.tmdbRows(id);
+      if (closed || generation !== ctx.watch.recordGeneration || latest.tmdbGeneration !== record.tmdbGeneration) return false;
+      return service.store.isOnRecentRail(id,latest,controller.signal);
+    });
+    const state: NonNullable<typeof recentState> = {revision:record.revision,controller,pending};
     recentState = state;
     void state.pending.then(visible => { state.visible = visible; }, () => { if (recentState === state) recentState = undefined; });
     return state;
@@ -342,7 +356,7 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
     activeRead?.abort();
     activeRead = new AbortController();
     const {signal} = activeRead;
-    const displayRatings = readDisplayRatings(ctx,[id],undefined,{signal});
+    const displayRatings = readDisplayRatings(ctx,[id],previousRatings,{signal});
     const data = await Promise.all([
       service.store.showScreenState(id,'show',service.environment.now(),signal), initialKey ?? service.keyStatus(),
       service.read({kind:'cast', id},signal), service.read({kind:'recommendations', id},signal),
@@ -405,25 +419,21 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
     renderTmdbState(status, loadingHeader && !latestShow ? 'loading' :
       value.status === 'cached' ? value.reason ?? 'cached' : value.status, actions);
     header.classList.toggle('no-detail', unknown);
-    const heading = el('h1', '', title);
-    heading.tabIndex = -1;
     if (unknown) {
       scoreLayout.disconnect();
       seasonContent = seasonScoreContent = '';
-      heroArtwork = '';
+      heroArtwork = titleContent = headerScoreContent = '';
+      previousRatings = undefined;
+      heading.textContent = title;
       header.replaceChildren(heading);
       seasons.replaceChildren();
       return;
     }
 
-    const titleBlock = el('div', 'show-title-block');
     const year = show?.firstAirDate?.slice(0, 4) ?? tables.shows[0]?.year?.toString();
     const ranges = broadcastSeasons(show);
     const size = ranges?.filter(r => !r.unassigned).length ?? show?.seasons.filter(s => s.season !== 0).length;
     const line = [year, size === undefined ? null : size + (size === 1 ? ' season' : ' seasons'), show?.status].filter(Boolean).join(' · ');
-    titleBlock.append(heading);
-    if (line) titleBlock.append(el('p', 'show-facts', line));
-    const personal = el('div', 'show-labels');
     const known = Boolean(show || hasRecord);
     const personalShow = { show_id: id, show: savedTitle };
     const writable = service.store.role === 'writer';
@@ -431,8 +441,28 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
       if (closed) return null;
       return header.querySelector<HTMLElement>(selector + ':not(:disabled)') ?? header.querySelector<HTMLElement>('h1');
     }
-    if (known) {
-      const currentRating = tables.ratings[0]?.rating ?? null;
+    const currentRating = tables.ratings[0]?.rating ?? null;
+    const favorite = tables.lists.some(row => canonicalListName(row.list) === favoritesList);
+    const nextTitle = JSON.stringify([title,savedTitle,line,known,writable,currentRating,favorite]);
+    if (nextTitle !== titleContent) {
+      titleContent = nextTitle;
+      headerScoreContent = '';
+      heading.textContent = title;
+      titleBlock.replaceChildren(heading);
+      if (line) titleBlock.append(el('p', 'show-facts', line));
+      personal.replaceChildren();
+      if (known) {
+        personal.append(ratingButton());
+        if (favorite) personal.append(el('span', 'show-list-tag', favoritesList));
+        personal.append(streaming.link);
+        titleBlock.append(personal);
+      }
+    }
+    if (known && (loadStreaming || checkSource)) {
+      loadStreaming = false;
+      void ctx.run(() => streaming.refresh(key));
+    }
+    function ratingButton() {
       const rating = el('button', 'show-rating', currentRating === null ? 'Rate' : String(currentRating));
       rating.type = 'button';
       rating.disabled = !writable;
@@ -445,17 +475,8 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
         closeSheet?.();
         closeSheet = openRatingSheet(page, ctx, personalShow, currentRating, () => restoreFocus('.show-rating'));
       };
-      personal.append(rating);
-      if (tables.lists.some(row => canonicalListName(row.list) === favoritesList)) {
-        personal.append(el('span', 'show-list-tag', favoritesList));
-      }
-      if (loadStreaming || checkSource) {
-        loadStreaming = false;
-        void ctx.run(() => streaming.refresh(key));
-      }
-      personal.append(streaming.link);
+      return rating;
     }
-    if (personal.childElementCount) titleBlock.append(personal);
     const buttons = el('div', 'show-actions');
     if (primary) {
       const label = primary === 'again' ? 'Watched again' : figures.watchedAired > 0 ? 'Finish' : 'Mark watched';
@@ -564,7 +585,6 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
       heroArtwork = artwork;
       header.replaceChildren(image('backdrop',show?.backdropPath,1100),image('poster',show?.posterPath,185),titleBlock,buttons,stats);
     } else {
-      header.querySelector('.show-title-block')!.replaceWith(titleBlock);
       header.querySelector('.show-actions')!.replaceWith(buttons);
       header.querySelector('.show-stats')!.replaceWith(stats);
     }
@@ -598,12 +618,21 @@ export function mountShowScreen(root: HTMLElement, ctx: ScreenContext, id: numbe
       seasons.replaceChildren(el('h2','','Seasons'),...tiles.map(t=>seasonRow(t.row,t.name,t.allowed,t.range)));
       if (!tiles.length) seasons.append(el('p', 'secondary', 'No seasons listed.'));
     }
-    displayRatings.render(scores => {
+    displayRatings.render((scores, changed) => {
       if (closed || ticket !== drawing) return;
+      // Keep the last painted line in place until its replacement arrives. A
+      // canceled read can still mutate its own scores after the next draw starts.
+      previousRatings = {...scores};
+      const critics = scores.critics?.get(id), imdb = scores.imdb?.get(id);
+      const nextHeader = JSON.stringify([critics?.tomatoes,critics?.metacritic,imdb]);
+      if (nextHeader !== headerScoreContent) {
+        headerScoreContent = nextHeader;
+        personal.querySelector('.outside-scores')?.remove();
+        appendShowRatings(personal, critics, imdb);
+        if (personal.childElementCount && !personal.parentElement) titleBlock.append(personal);
+      }
+      if (changed && changed !== 'mal') return;
       const mal = selectShowMalScores(scores.mal?.get(id), info ?? show);
-      personal.querySelector('.outside-scores')?.remove();
-      appendShowRatings(personal, scores.critics?.get(id), scores.imdb?.get(id));
-      if (personal.childElementCount && !personal.parentElement) titleBlock.append(personal);
       const nextScores = JSON.stringify([...mal.seasons]);
       if (seasonScoreContent === nextScores) return;
       seasonScoreContent = nextScores;

@@ -40,7 +40,9 @@ export function watchPatch(id: number, before: ShowRecord, rows: readonly Watche
   const receipt: WatchReceipt = { changes, skipped, recent: { revision: before.revision + 1n, writes: [] } };
   const patch: DeviceChanges = { put: { watched: put }, remove: { watched: remove } };
   updateRecentMark(id, before, rows, patch, receipt, ranges, undo);
-  return { patch, receipt };
+  // With no removals and the same number of positions, every write updates an existing watch.
+  const countsOnly = !remove.length && old.size === remaining.size;
+  return { patch, receipt, countsOnly };
 }
 
 function scopeFor(row: WatchedRow, ranges: readonly BroadcastSeason[] | null): RecentScope {

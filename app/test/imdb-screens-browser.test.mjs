@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
+import { writeCsv } from '../dist/csv.js';
 import { openChromium } from './offline-chromium.mjs';
 import { linkFixture, offlineProviders } from './offline-providers.mjs';
 import { listen, stop, testSite } from './offline-site.mjs';
@@ -109,6 +110,74 @@ function mockTransport(origin) {
   }
   return {respond,calls,release:pending.resolve,providers};
 }
+
+test('a phone season rewatch survives a background refresh and a late IMDb reply after sync', {timeout:60000}, async t => {
+  const {server} = await testSite();
+  const origin = 'http://127.0.0.1:' + await listen(server);
+  const profile = await mkdtemp(join(tmpdir(),'csvtv-season-refresh-'));
+  const {respond,providers} = mockTransport(origin);
+  let browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally { await stop(server); await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:150}); }
+  });
+  await providers.settings({tmdb_key:'fictional-offline-key',imdb_source:'omdb',omdb_key:'fictional-imdb-key'});
+  await providers.upload('watched.csv',writeCsv('watched',[1,2].map(episode => ({
+    show_id:45,show:titles[45],season:1,episode,episode_id:4500+episode,title:episode===1?'Opening':'Return',times_watched:episode===1?2:1,
+  }))));
+  browser = await openChromium(profile,respond);
+  await browser.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await browser.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  await linkFixture(browser,origin);
+  await browser.navigate(origin+'/tracker/#/settings');
+  await browser.waitFor('document.querySelector("[data-cloud-reason]")?.textContent==="Synced"');
+  const season = origin+'/tracker/#/show/45/season/1';
+  const score = 'document.querySelector(".season-episodes .imdb-score")?.textContent';
+  const counts = 'Array.from(document.querySelectorAll(".episode-count"),n=>n.textContent).join(",")';
+  await browser.navigate(season);
+  await browser.waitFor(score+'==="7.2" && document.querySelector(".season-mark")?.textContent==="Watched again"');
+  const point = await browser.evaluate(`(async () => {
+    const {ImdbService} = await import('/tracker/imdb-service.js');
+    const read = ImdbService.prototype.readSeason, gate = Promise.withResolvers();
+    const delayed = [];
+    ImdbService.prototype.readSeason = function(...args) {
+      const reply = read.apply(this,args).then(async scores => {
+        window.removeSource = () => {
+          ImdbService.prototype.readSeason = read;
+          return this.configure('imdb_source','none');
+        };
+        await gate.promise;
+        return scores;
+      });
+      delayed.push(reply);
+      return reply;
+    };
+    window.releaseScores = () => { gate.resolve(); return Promise.allSettled(delayed); };
+    window.mark = document.querySelector('.season-mark');
+    window.add = document.querySelector('[data-season-focus="episode-2-add"]');
+    const r = mark.getBoundingClientRect();
+    return {x:r.left+r.width/2,y:r.top+r.height/2};
+  })()`);
+  await browser.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+  await browser.evaluate('document.dispatchEvent(new Event("visibilitychange"))');
+  await browser.waitFor('!!window.removeSource','a pending read of the cached episode scores');
+  assert.deepEqual(await browser.evaluate('[mark.isConnected,add.isConnected,'+score+']'),[true,true,'7.2'],
+    'The background refresh replaced the controls or blanked an existing score during a tap');
+  await browser.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await browser.waitFor(counts+'==="3×,2×"','one rewatch preserving an earlier extra play');
+  assert.equal(await browser.evaluate(score),'7.2');
+  await browser.evaluate('document.querySelector(\'[data-season-focus="episode-2-add"]\').focus()');
+  await browser.press('Enter');
+  await browser.waitFor(counts+'==="3×,3×"');
+  assert.equal(await browser.evaluate('document.activeElement.dataset.seasonFocus'),'episode-2-add');
+  await browser.evaluate('removeSource()');
+  await browser.waitFor('!document.querySelector(".season-episodes .imdb-score")');
+  await browser.evaluate('releaseScores()');
+  assert.equal(await browser.evaluate(score),undefined,'A late read restored ratings from the removed source');
+  await browser.navigate(origin+'/fixture');
+  await browser.navigate(season);
+  await browser.waitFor(counts+'==="3×,3×"','the committed counts after reopening');
+});
 
 for (const source of ['omdb','github']) {
   test('IMDb screens use the ' + source + ' source across Search, Show, Season, Library and Statistics', {timeout:80000}, async t => {

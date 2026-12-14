@@ -270,7 +270,7 @@ export async function seasonCases(run) {
     });
   });
   await run('Episode titles stay plain text at zero and after a watch, while the row controls can mark and undo future episodes', () =>
-    exercise({}, async ({ control, label, root, find, edit, doc, frame, counts, undo, mounted, watch, store }) => {
+    exercise({}, async ({ control, label, root, find, edit, doc, frame, counts, undo, mounted, watch, store, ctx }) => {
       check(label('episode-3').textContent.includes('4 Sep 2099') && label('episode-4').textContent.includes('No date'), 'Future and undated labels');
       check(!root.querySelector('em') && label('episode-2').textContent.includes('<em>lit</em>'), 'Episode titles must stay text');
       check(control('bulk').textContent === 'Mark watched' && !control('remove') && !find('progress'), 'An unwatched season should have only its first-watch action');
@@ -302,7 +302,14 @@ export async function seasonCases(run) {
       check(dialog.matches(':modal') && dialog.querySelector('input').value === '1', 'The count opens the exact episode editor');
       const previousCount = control('episode-3-count');
       await mounted.refresh();
-      check(!previousCount.isConnected && dialog.open, 'The background redraw should preserve the open count editor');
+      check(previousCount.isConnected && dialog.open, 'An unchanged refresh replaced the count control or closed its editor');
+      const resource = {kind:'season',id,season:1}, cached = await ctx.service.read(resource);
+      const {generation} = await store.tmdbState();
+      await store.writeTmdb(generation,{entries:{[tmdbResourceKey(resource)]:{
+        fetchedAt:Date.now(),value:{...cached.value,name:'Revised season title'},
+      }}});
+      await mounted.refresh();
+      check(find('.season-heading h1').textContent === 'Revised season title' && dialog.open, 'A changed season must refresh without closing the editor');
       dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
       check(!find('dialog') && doc.activeElement === control('episode-3-count'), 'Escape must restore the invoking count control');
       await edit(control('episode-3-add'));
